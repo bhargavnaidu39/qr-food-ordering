@@ -1,0 +1,216 @@
+import {
+  useEffect,
+  useState,
+} from 'react';
+
+import { io } from 'socket.io-client';
+
+import { getOrder } from '../api';
+
+
+const SOCKET_URL =
+  import.meta.env.VITE_SOCKET_URL ||
+  'http://localhost:5000';
+
+
+export function useOrderStatus(
+  tableId,
+  orderId
+) {
+
+  const [orderStatus, setOrderStatus] =
+    useState(null);
+
+  const [paymentStatus, setPaymentStatus] =
+    useState(null);
+
+  const [paymentMethod, setPaymentMethod] =
+    useState(null);
+
+  const [paidAt, setPaidAt] =
+    useState(null);
+
+  const [loading, setLoading] =
+    useState(true);
+
+
+  useEffect(() => {
+
+    if (!tableId || !orderId) {
+      return;
+    }
+
+
+    let cancelled = false;
+
+
+    // ==========================================
+    // INITIAL DATABASE LOAD
+    // ==========================================
+
+    async function fetchOrder() {
+
+      try {
+
+        const { data } =
+          await getOrder(orderId);
+
+
+        if (cancelled) return;
+
+
+        setOrderStatus(data.status);
+
+        setPaymentStatus(
+          data.payment_status
+        );
+
+        setPaymentMethod(
+          data.payment_method
+        );
+
+        setPaidAt(
+          data.paid_at
+        );
+
+      } catch (err) {
+
+        console.error(
+          'Failed to fetch order:',
+          err
+        );
+
+      } finally {
+
+        if (!cancelled) {
+          setLoading(false);
+        }
+
+      }
+    }
+
+
+    fetchOrder();
+
+
+    // ==========================================
+    // SOCKET CONNECTION
+    // ==========================================
+
+    const socket = io(SOCKET_URL);
+
+
+    socket.on('connect', () => {
+
+      console.log(
+        'Customer socket connected:',
+        socket.id
+      );
+
+
+      socket.emit(
+        'join:table',
+        tableId
+      );
+
+    });
+
+
+    // ==========================================
+    // ORDER STATUS
+    // ==========================================
+
+    socket.on(
+      'order:status',
+      (updatedOrder) => {
+
+        if (
+          String(updatedOrder.id) !==
+          String(orderId)
+        ) {
+          return;
+        }
+
+
+        setOrderStatus(
+          updatedOrder.status
+        );
+
+
+        if (
+          updatedOrder.payment_status
+        ) {
+
+          setPaymentStatus(
+            updatedOrder.payment_status
+          );
+
+        }
+
+      }
+    );
+
+
+    // ==========================================
+    // PAYMENT UPDATE
+    // ==========================================
+
+    socket.on(
+      'payment:updated',
+      (updatedOrder) => {
+
+        console.log(
+          'Payment update received:',
+          updatedOrder
+        );
+
+
+        if (
+          String(updatedOrder.id) !==
+          String(orderId)
+        ) {
+          return;
+        }
+
+
+        setPaymentStatus(
+          updatedOrder.payment_status
+        );
+
+
+        setPaymentMethod(
+          updatedOrder.payment_method
+        );
+
+
+        setPaidAt(
+          updatedOrder.paid_at
+        );
+
+      }
+    );
+
+
+    // ==========================================
+    // CLEANUP
+    // ==========================================
+
+    return () => {
+
+      cancelled = true;
+
+      socket.disconnect();
+
+    };
+
+  }, [tableId, orderId]);
+
+
+  return {
+    orderStatus,
+    paymentStatus,
+    paymentMethod,
+    paidAt,
+    loading,
+  };
+}
