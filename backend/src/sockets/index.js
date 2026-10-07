@@ -112,7 +112,7 @@ function emitNewWaiterRequest(
 
 // ==========================================================
 // WAITER STATUS UPDATE
-// CUSTOMER + KITCHEN RECEIVE THIS
+// CUSTOMER + KITCHEN + ADMIN RECEIVE THIS
 // ==========================================================
 
 function emitWaiterRequestStatus(
@@ -162,6 +162,10 @@ function emitWaiterRequestStatus(
 // ORDER SOCKET FUNCTIONS
 // ==========================================================
 
+// ----------------------------------------------------------
+// NEW ORDER
+// ----------------------------------------------------------
+
 function emitNewOrder(
   restaurantId,
   order
@@ -176,12 +180,17 @@ function emitNewOrder(
     );
 }
 
+// ----------------------------------------------------------
+// ORDER STATUS CHANGE
+// ----------------------------------------------------------
+
 function emitOrderStatusChange(
   restaurantId,
   order
 ) {
   if (!ioInstance) return;
 
+  // Customer
   ioInstance
     .to(`table:${order.table_id}`)
     .emit(
@@ -189,6 +198,7 @@ function emitOrderStatusChange(
       order
     );
 
+  // Kitchen
   ioInstance
     .to(`kitchen:${restaurantId}`)
     .emit(
@@ -197,12 +207,17 @@ function emitOrderStatusChange(
     );
 }
 
+// ----------------------------------------------------------
+// ORDER ITEM STATUS CHANGE
+// ----------------------------------------------------------
+
 function emitItemStatusChange(
   restaurantId,
   order
 ) {
   if (!ioInstance) return;
 
+  // Customer
   ioInstance
     .to(`table:${order.table_id}`)
     .emit(
@@ -211,16 +226,29 @@ function emitItemStatusChange(
     );
 }
 
+// ----------------------------------------------------------
+// PAYMENT UPDATE
+// ----------------------------------------------------------
+
 function emitPaymentUpdate(
   restaurantId,
   order
 ) {
   if (!ioInstance) return;
 
+  // Customer
   ioInstance
     .to(`table:${order.table_id}`)
     .emit(
-      'payment:update',
+      'payment:updated',
+      order
+    );
+
+  // Admin
+  ioInstance
+    .to(`admin:${restaurantId}`)
+    .emit(
+      'payment:updated',
       order
     );
 }
