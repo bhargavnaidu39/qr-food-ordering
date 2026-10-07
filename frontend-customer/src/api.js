@@ -4,47 +4,59 @@ const API_BASE =
   import.meta.env.VITE_API_URL ||
   'https://qr-food-backend-d54u.onrender.com/api';
 
-const api = axios.create({
+const axiosInstance = axios.create({
   baseURL: API_BASE,
   headers: {
     'Content-Type': 'application/json',
   },
 });
 
-// Tables
-export const resolveTable = (token) =>
-  api.get(`/tables/resolve/${token}`);
+// Resolve QR / table
+export const resolveTable = (token) => {
+  return axiosInstance.get(
+    `/tables/resolve/${token}`
+  );
+};
 
-// Menu
-export const getPublicMenu = (restaurantId) =>
-  api.get(`/menu/restaurant/${restaurantId}/public`);
+// Public menu
+export const getPublicMenu = (restaurantId) => {
+  return axiosInstance.get(
+    `/menu/restaurant/${restaurantId}/public`
+  );
+};
 
-// Orders
-export const placeOrder = (data) =>
-  api.post('/orders', data);
+// Call waiter
+export const callWaiter = async (data) => {
+  const response = await axiosInstance.post(
+    '/waiter-requests',
+    data
+  );
 
-export const getOrder = (orderId, sessionToken) =>
-  api.get(`/orders/${orderId}`, {
-    params: {
-      sessionToken,
-    },
-  });
+  return response.data;
+};
 
-export const getOrderBill = (orderId, sessionToken) =>
-  api.get(`/orders/${orderId}/bill`, {
-    params: {
-      sessionToken,
-    },
-  });
+// Get active waiter request
+export const getActiveWaiterRequest = async (
+  tableId
+) => {
+  const response = await axiosInstance.get(
+    `/waiter-requests/table/${tableId}/active`
+  );
 
-// Cancel Order
-export const cancelOrder = (orderId, sessionToken) =>
-  api.patch(`/orders/${orderId}/cancel`, {
-    sessionToken,
-  });
+  return response.data;
+};
 
-// Waiter
-export const callWaiter = (data) =>
-  api.post('/waiter-requests', data);
+// Update waiter request status
+export const updateWaiterRequestStatus = async (
+  requestId,
+  status
+) => {
+  const response = await axiosInstance.patch(
+    `/waiter-requests/${requestId}/status`,
+    { status }
+  );
 
-export default api;
+  return response.data;
+};
+
+export default axiosInstance;
