@@ -8,16 +8,15 @@ import {
   toggleTableStatus,
 } from '../api';
 
+const CUSTOMER_URL =
+  import.meta.env.VITE_CUSTOMER_URL ||
+  'https://qr-food-customer.onrender.com';
 
 export default function TablesPage() {
-
   const { staff } = useAuth();
 
-  const [tables, setTables] =
-    useState([]);
-
-  const [loading, setLoading] =
-    useState(true);
+  const [tables, setTables] = useState([]);
+  const [loading, setLoading] = useState(true);
 
   const [tableNumber, setTableNumber] =
     useState('');
@@ -26,7 +25,7 @@ export default function TablesPage() {
     useState(false);
 
   const [error, setError] =
-    useState(null);
+    useState('');
 
   const [newlyCreated, setNewlyCreated] =
     useState(null);
@@ -37,31 +36,25 @@ export default function TablesPage() {
   const [updatingTableId, setUpdatingTableId] =
     useState(null);
 
-
   // ==========================================
   // LOAD TABLES
   // ==========================================
 
-  async function load() {
-
+  async function loadTables() {
     if (!staff?.restaurantId) {
       return;
     }
 
     try {
-
       setLoading(true);
+      setError('');
 
-      const { data } =
-        await listTables(
-          staff.restaurantId
-        );
+      const { data } = await listTables(
+        staff.restaurantId
+      );
 
-    
       setTables(data);
-
     } catch (err) {
-
       console.error(
         'Failed to load tables:',
         err
@@ -69,52 +62,56 @@ export default function TablesPage() {
 
       setError(
         err.response?.data?.error ||
-        'Failed to load tables'
+          'Failed to load tables.'
       );
-
     } finally {
-
       setLoading(false);
-
     }
   }
 
-
   useEffect(() => {
-    load();
+    loadTables();
   }, [staff?.restaurantId]);
-
 
   // ==========================================
   // CREATE TABLE
   // ==========================================
 
   async function handleCreate(e) {
-
     e.preventDefault();
 
-    setSubmitting(true);
-    setError(null);
+    if (!staff?.restaurantId) {
+      setError(
+        'Restaurant information is missing.'
+      );
+      return;
+    }
+
+    if (!tableNumber.trim()) {
+      setError(
+        'Please enter a table number.'
+      );
+      return;
+    }
 
     try {
+      setSubmitting(true);
+      setError('');
+      setNewlyCreated(null);
 
-      const { data } =
-        await createTable({
-          restaurantId:
-            staff.restaurantId,
+      const { data } = await createTable({
+        restaurantId:
+          staff.restaurantId,
 
-          tableNumber,
-        });
-
+        tableNumber:
+          tableNumber.trim(),
+      });
 
       setNewlyCreated(data);
-
       setTableNumber('');
 
-      await load();
-
+      await loadTables();
     } catch (err) {
-
       console.error(
         'Create table error:',
         err
@@ -122,110 +119,110 @@ export default function TablesPage() {
 
       setError(
         err.response?.data?.error ||
-        'Failed to create table'
+          'Failed to create table.'
       );
-
     } finally {
-
       setSubmitting(false);
-
     }
   }
-
 
   // ==========================================
   // TOGGLE TABLE STATUS
   // ==========================================
-async function handleToggleStatus(table) {
-  const action = table.is_active
-    ? 'make this table inactive'
-    : 'activate this table';
 
-  const confirmed = window.confirm(
-    `Are you sure you want to ${action}?`
-  );
+  async function handleToggleStatus(table) {
+    const action = table.is_active
+      ? 'make this table inactive'
+      : 'activate this table';
 
-  if (!confirmed) {
-    return;
+    const confirmed = window.confirm(
+      `Are you sure you want to ${action}?`
+    );
+
+    if (!confirmed) {
+      return;
+    }
+
+    try {
+      setUpdatingTableId(table.id);
+      setError('');
+
+      const { data } =
+        await toggleTableStatus(
+          table.id
+        );
+
+      setTables((currentTables) =>
+        currentTables.map(
+          (currentTable) =>
+            currentTable.id === data.id
+              ? {
+                  ...currentTable,
+                  ...data,
+                }
+              : currentTable
+        )
+      );
+    } catch (err) {
+      console.error(
+        'Toggle table status error:',
+        err
+      );
+
+      setError(
+        err.response?.data?.error ||
+          'Failed to update table status.'
+      );
+    } finally {
+      setUpdatingTableId(null);
+    }
   }
-
-  try {
-    setUpdatingTableId(table.id);
-
-    console.log(
-      'Changing table status:',
-      table.id,
-      'Current status:',
-      table.is_active
-    );
-
-    const { data } = await toggleTableStatus(
-      table.id
-    );
-
-    console.log(
-      'Table status updated:',
-      data
-    );
-
-    // Update the table immediately
-    setTables((currentTables) =>
-      currentTables.map((currentTable) =>
-        currentTable.id === data.id
-          ? {
-              ...currentTable,
-              ...data,
-            }
-          : currentTable
-      )
-    );
-
-  } catch (err) {
-    console.error(
-      'Toggle table status error:',
-      err
-    );
-
-    alert(
-      err.response?.data?.error ||
-      'Failed to update table status.'
-    );
-
-  } finally {
-    setUpdatingTableId(null);
-  }
-}
-
 
   // ==========================================
   // VIEW QR
   // ==========================================
 
   async function handleViewQR(table) {
+    try {
+      setError('');
 
-  const customerUrl =
-    import.meta.env.VITE_CUSTOMER_URL ||
-    'http://localhost:3000';
+      const customerUrl =
+        CUSTOMER_URL.replace(/\/$/, '');
 
-  const orderingUrl =
-    `${customerUrl}/order/${table.qr_token}`;
+      const orderingUrl =
+        `${customerUrl}/order/${table.qr_token}`;
 
-  const qrDataUrl =
-    await QRCode.toDataURL(orderingUrl);
+      const qrDataUrl =
+        await QRCode.toDataURL(
+          orderingUrl,
+          {
+            width: 512,
+            margin: 2,
+          }
+        );
 
-  setSelectedQR({
-    ...table,
-    orderingUrl,
-    qrDataUrl,
-  });
-}
+      setSelectedQR({
+        ...table,
+        orderingUrl,
+        qrDataUrl,
+      });
+    } catch (err) {
+      console.error(
+        'QR generation error:',
+        err
+      );
+
+      setError(
+        'Failed to generate QR code.'
+      );
+    }
+  }
 
   // ==========================================
   // UI
   // ==========================================
 
   return (
-
     <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
 
       {/* =====================================
@@ -238,19 +235,14 @@ async function handleToggleStatus(table) {
           Tables
         </h2>
 
-
         {loading ? (
-
           <p className="text-gray-400">
             Loading…
           </p>
-
         ) : (
-
           <div className="bg-white rounded-xl divide-y">
 
             {tables.map((table) => (
-
               <div
                 key={table.id}
                 className="p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4"
@@ -259,13 +251,11 @@ async function handleToggleStatus(table) {
                 {/* TABLE INFO */}
 
                 <div>
-
                   <div className="flex items-center gap-3">
 
                     <p className="font-medium">
                       Table {table.table_number}
                     </p>
-
 
                     <span
                       className={`text-xs px-2 py-1 rounded-full ${
@@ -280,15 +270,11 @@ async function handleToggleStatus(table) {
                     </span>
 
                   </div>
-
                 </div>
-
 
                 {/* ACTIONS */}
 
                 <div className="flex items-center gap-2">
-
-                  {/* VIEW QR */}
 
                   <button
                     type="button"
@@ -300,13 +286,12 @@ async function handleToggleStatus(table) {
                     View QR
                   </button>
 
-
-                  {/* ACTIVE / INACTIVE */}
-
                   <button
                     type="button"
                     onClick={() =>
-                      handleToggleStatus(table)
+                      handleToggleStatus(
+                        table
+                      )
                     }
                     disabled={
                       updatingTableId ===
@@ -318,37 +303,27 @@ async function handleToggleStatus(table) {
                         : 'bg-green-600 hover:bg-green-700'
                     }`}
                   >
-
                     {updatingTableId ===
                     table.id
                       ? 'Updating…'
                       : table.is_active
-                        ? 'Make Inactive'
-                        : 'Activate'}
-
+                      ? 'Make Inactive'
+                      : 'Activate'}
                   </button>
 
                 </div>
-
               </div>
-
             ))}
 
-
             {tables.length === 0 && (
-
               <p className="p-4 text-gray-400 text-sm">
                 No tables yet — add one.
               </p>
-
             )}
 
           </div>
-
         )}
-
       </div>
-
 
       {/* =====================================
           ADD TABLE
@@ -359,7 +334,6 @@ async function handleToggleStatus(table) {
         <h2 className="font-semibold mb-3">
           Add table
         </h2>
-
 
         <form
           onSubmit={handleCreate}
@@ -378,41 +352,32 @@ async function handleToggleStatus(table) {
             required
           />
 
-
           {error && (
-
             <p className="text-red-600 text-xs">
               {error}
             </p>
-
           )}
-
 
           <button
             type="submit"
             disabled={submitting}
             className="w-full bg-black text-white rounded-lg py-2 text-sm font-medium disabled:opacity-50"
           >
-
             {submitting
               ? 'Creating…'
               : 'Create table + QR code'}
-
           </button>
 
         </form>
 
-
         {/* NEWLY CREATED QR */}
 
         {newlyCreated && (
-
           <div className="bg-white rounded-xl p-4 mt-4 text-center">
 
             <p className="text-sm font-medium mb-2">
               Table {newlyCreated.table_number}
             </p>
-
 
             <img
               src={newlyCreated.qrDataUrl}
@@ -420,11 +385,9 @@ async function handleToggleStatus(table) {
               className="mx-auto w-40 h-40"
             />
 
-
             <p className="text-xs text-gray-400 mt-2 break-all">
               {newlyCreated.orderingUrl}
             </p>
-
 
             <a
               href={newlyCreated.qrDataUrl}
@@ -435,18 +398,15 @@ async function handleToggleStatus(table) {
             </a>
 
           </div>
-
         )}
 
       </div>
-
 
       {/* =====================================
           QR MODAL
       ====================================== */}
 
       {selectedQR && (
-
         <div
           className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50"
           onClick={() =>
@@ -465,11 +425,9 @@ async function handleToggleStatus(table) {
               Table {selectedQR.table_number}
             </h2>
 
-
             <p className="text-sm text-gray-500 mt-1">
               Scan this QR code to open the menu
             </p>
-
 
             <img
               src={selectedQR.qrDataUrl}
@@ -477,11 +435,9 @@ async function handleToggleStatus(table) {
               className="w-64 h-64 mx-auto mt-5"
             />
 
-
             <p className="text-xs text-gray-400 mt-3 break-all">
               {selectedQR.orderingUrl}
             </p>
-
 
             <div className="flex gap-2 mt-5">
 
@@ -492,7 +448,6 @@ async function handleToggleStatus(table) {
               >
                 Download
               </a>
-
 
               <button
                 type="button"
@@ -507,12 +462,9 @@ async function handleToggleStatus(table) {
             </div>
 
           </div>
-
         </div>
-
       )}
 
     </div>
-
   );
 }
