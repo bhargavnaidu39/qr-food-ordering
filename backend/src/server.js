@@ -28,7 +28,7 @@ const allowedOrigins = [
   process.env.FRONTEND_ADMIN_URL,
 ]
   .filter(Boolean)
-  .map((origin) => origin.replace(/\\/$/, ''));
+  .map((origin) => origin.replace(/\/$/, ''));
 
 console.log('Allowed Origins:', allowedOrigins);
 
@@ -40,7 +40,7 @@ app.use(
         return callback(null, true);
       }
 
-      const normalizedOrigin = origin.replace(/\\/$/, '');
+      const normalizedOrigin = origin.replace(/\/$/, '');
 
       if (allowedOrigins.includes(normalizedOrigin)) {
         return callback(null, true);
