@@ -11,7 +11,6 @@ const axiosInstance = axios.create({
   },
 });
 
-
 // --------------------------------------------------
 // RESOLVE QR / TABLE
 // --------------------------------------------------
@@ -22,7 +21,6 @@ export const resolveTable = (token) => {
   );
 };
 
-
 // --------------------------------------------------
 // PUBLIC MENU
 // --------------------------------------------------
@@ -32,7 +30,6 @@ export const getPublicMenu = (restaurantId) => {
     `/menu/restaurant/${restaurantId}/public`
   );
 };
-
 
 // --------------------------------------------------
 // CALL WAITER
@@ -47,15 +44,25 @@ export const callWaiter = async (data) => {
   return response.data;
 };
 
-
 // --------------------------------------------------
 // ACTIVE WAITER REQUEST
 // --------------------------------------------------
 
-import {
-  callWaiter,
-  getActiveWaiterRequest,
-} from '../services/api';
+export const getActiveWaiterRequest = async (
+  tableId,
+  sessionToken
+) => {
+  const response = await axiosInstance.get(
+    `/waiter-requests/table/${tableId}/active`,
+    {
+      params: {
+        sessionToken,
+      },
+    }
+  );
+
+  return response.data;
+};
 
 // --------------------------------------------------
 // UPDATE WAITER REQUEST
@@ -74,6 +81,5 @@ export const updateWaiterRequestStatus = async (
 
   return response.data;
 };
-
 
 export default axiosInstance;
