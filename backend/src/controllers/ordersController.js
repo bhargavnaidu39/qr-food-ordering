@@ -563,9 +563,26 @@ async function getOrderById(
       });
     }
 
-    return res.json(
-      result.rows[0]
-    );
+    const itemsResult =
+      await db.query(
+        `
+        SELECT
+          oi.*,
+          mi.name,
+          mi.station
+        FROM order_items oi
+        LEFT JOIN menu_items mi
+          ON mi.id = oi.menu_item_id
+        WHERE oi.order_id = $1
+        ORDER BY oi.id
+        `,
+        [orderId]
+      );
+
+    return res.json({
+      ...result.rows[0],
+      items: itemsResult.rows,
+    });
   } catch (err) {
     console.error(
       'getOrderById error:',
