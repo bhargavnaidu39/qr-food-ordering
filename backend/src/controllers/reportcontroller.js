@@ -2,7 +2,23 @@ const db = require('../config/db');
 const ExcelJS = require('exceljs');
 
 async function downloadRestaurantReport(req, res) {
-  const { restaurantId } = req.params;
+  const requestedRestaurantId =
+    Number(req.params.restaurantId);
+
+  const restaurantId =
+    Number(req.staff.restaurantId);
+
+  // Prevent an admin from accessing
+  // another restaurant's report
+  if (
+    !Number.isInteger(requestedRestaurantId) ||
+    requestedRestaurantId !== restaurantId
+  ) {
+    return res.status(403).json({
+      error: 'Access denied',
+    });
+  }
+
   const days = Number(req.query.days || 7);
 
   // Allow the same periods used by the Analytics page
@@ -330,12 +346,10 @@ async function downloadRestaurantReport(req, res) {
         metric: 'Total Orders',
         value: totalOrders,
       },
-
       {
         metric: 'Total Revenue',
         value: totalRevenue,
       },
-
       {
         metric: 'Average Order Value',
         value:
@@ -343,55 +357,47 @@ async function downloadRestaurantReport(req, res) {
             ? totalRevenue / totalOrders
             : 0,
       },
-
       {
         metric: 'Most Active Table',
         value: topTable
           ? `Table ${topTable.table_number}`
           : 'No orders',
       },
-
       {
         metric: 'Orders from Most Active Table',
         value: topTable
           ? Number(topTable.order_count)
           : 0,
       },
-
       {
         metric: 'Revenue from Most Active Table',
         value: topTable
           ? Number(topTable.revenue)
           : 0,
       },
-
       {
         metric: 'Most Ordered Item',
         value: topItem
           ? topItem.item_name
           : 'No item sales',
       },
-
       {
         metric: 'Quantity of Most Ordered Item',
         value: topItem
           ? Number(topItem.quantity_sold)
           : 0,
       },
-
       {
         metric: 'Revenue from Most Ordered Item',
         value: topItem
           ? Number(topItem.revenue)
           : 0,
       },
-
       {
         metric: 'Average Accept Time (seconds)',
         value:
           Number(summary.avg_accept_seconds),
       },
-
       {
         metric: 'Average Preparation Time (seconds)',
         value:
