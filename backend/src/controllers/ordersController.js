@@ -3,22 +3,6 @@ const sockets = require('../sockets');
 
 /**
  * Place a new order.
- *
- * Body:
- * {
- *   tableId,
- *   sessionToken,
- *   items: [
- *     {
- *       menuItemId,
- *       quantity,
- *       notes
- *     }
- *   ],
- *   specialNotes
- * }
- *
- * A valid ACTIVE table session is required.
  */
 async function placeOrder(req, res) {
   const {
@@ -28,9 +12,6 @@ async function placeOrder(req, res) {
     specialNotes,
   } = req.body;
 
-  // ---------------------------------------------------------
-  // Basic validation
-  // ---------------------------------------------------------
   if (
     !tableId ||
     !sessionToken ||
@@ -43,6 +24,14 @@ async function placeOrder(req, res) {
     });
   }
 
+  const numericTableId = Number(tableId);
+
+  if (!Number.isInteger(numericTableId)) {
+    return res.status(400).json({
+      error: 'Invalid table ID',
+    });
+  }
+
   const client = await db.getClient();
 
   try {
@@ -51,6 +40,7 @@ async function placeOrder(req, res) {
     // -------------------------------------------------------
     // 1. Verify table
     // -------------------------------------------------------
+
     const tableResult = await client.query(
       `
       SELECT
@@ -59,26 +49,35 @@ async function placeOrder(req, res) {
         is_active
       FROM tables
       WHERE id = $1
+      FOR UPDATE
       `,
-      [tableId]
+      [numericTableId]
     );
 
-    if (
-      tableResult.rows.length === 0 ||
-      !tableResult.rows[0].is_active
-    ) {
+    if (tableResult.rows.length === 0) {
       throw {
-        status: 400,
-        message: 'Invalid or inactive table',
+        status: 404,
+        message: 'Table not found',
       };
     }
 
     const table = tableResult.rows[0];
-    const restaurantId = table.restaurant_id;
+
+    if (!table.is_active) {
+      throw {
+        status: 400,
+        message: 'This table is inactive',
+      };
+    }
+
+    const restaurantId = Number(
+      table.restaurant_id
+    );
 
     // -------------------------------------------------------
-    // 2. Verify ACTIVE table session
+    // 2. Verify active table session
     // -------------------------------------------------------
+
     const sessionResult = await client.query(
       `
       SELECT
@@ -92,7 +91,10 @@ async function placeOrder(req, res) {
         AND status = 'active'
       LIMIT 1
       `,
-      [sessionToken, tableId]
+      [
+        sessionToken,
+        numericTableId,
+      ]
     );
 
     if (sessionResult.rows.length === 0) {
@@ -103,14 +105,62 @@ async function placeOrder(req, res) {
       };
     }
 
-    const session = sessionResult.rows[0];
+    const session =
+      sessionResult.rows[0];
 
     // -------------------------------------------------------
-    // 3. Fetch menu items
+    // 3. Validate item input
     // -------------------------------------------------------
-    const menuItemIds = items.map(
-      (item) => Number(item.menuItemId)
-    );
+
+    const normalizedItems = [];
+
+    for (const item of items) {
+      const menuItemId =
+        Number(item.menuItemId);
+
+      const quantity =
+        Number(item.quantity);
+
+      if (!Number.isInteger(menuItemId)) {
+        throw {
+          status: 400,
+          message: 'Invalid menu item ID',
+        };
+      }
+
+      if (
+        !Number.isInteger(quantity) ||
+        quantity <= 0 ||
+        quantity > 50
+      ) {
+        throw {
+          status: 400,
+          message:
+            `Invalid quantity for menu item ${menuItemId}`,
+        };
+      }
+
+      normalizedItems.push({
+        menuItemId,
+        quantity,
+        notes:
+          typeof item.notes === 'string'
+            ? item.notes.trim().slice(0, 500)
+            : null,
+      });
+    }
+
+    // -------------------------------------------------------
+    // 4. Fetch menu items from THIS restaurant
+    // -------------------------------------------------------
+
+    const menuItemIds = [
+      ...new Set(
+        normalizedItems.map(
+          (item) => item.menuItemId
+        )
+      ),
+    ];
 
     const menuResult = await client.query(
       `
@@ -122,22 +172,28 @@ async function placeOrder(req, res) {
       WHERE id = ANY($1::int[])
         AND restaurant_id = $2
       `,
-      [menuItemIds, restaurantId]
+      [
+        menuItemIds,
+        restaurantId,
+      ]
     );
 
     const menuMap = new Map(
-      menuResult.rows.map((row) => [
-        row.id,
-        row,
-      ])
+      menuResult.rows.map(
+        (row) => [
+          Number(row.id),
+          row,
+        ]
+      )
     );
 
     // -------------------------------------------------------
-    // 4. Validate menu items
+    // 5. Validate every menu item
     // -------------------------------------------------------
-    for (const item of items) {
-      const menuItemId = Number(item.menuItemId);
-      const menuItem = menuMap.get(menuItemId);
+
+    for (const item of normalizedItems) {
+      const menuItem =
+        menuMap.get(item.menuItemId);
 
       if (!menuItem) {
         throw {
@@ -154,45 +210,38 @@ async function placeOrder(req, res) {
             `Item ${item.menuItemId} is currently unavailable`,
         };
       }
-
-      if (
-        !Number.isInteger(item.quantity) ||
-        item.quantity <= 0
-      ) {
-        throw {
-          status: 400,
-          message:
-            `Invalid quantity for menu item ${item.menuItemId}`,
-        };
-      }
     }
 
     // -------------------------------------------------------
-    // 5. Check for existing active order
+    // 6. Prevent duplicate active orders
     // -------------------------------------------------------
-    const existingOrderResult = await client.query(
-      `
-      SELECT
-        o.id,
-        o.status
-      FROM orders o
-      WHERE o.session_id = $1
-        AND o.table_id = $2
-        AND o.status NOT IN ('served', 'cancelled')
-      ORDER BY o.created_at DESC
-      LIMIT 1
-      `,
-      [
-        session.id,
-        tableId,
-      ]
-    );
 
-    // -------------------------------------------------------
-    // Reject if this table already has an active order
-    // -------------------------------------------------------
+    const existingOrderResult =
+      await client.query(
+        `
+        SELECT
+          id,
+          status
+        FROM orders
+        WHERE session_id = $1
+          AND table_id = $2
+          AND status NOT IN (
+            'served',
+            'cancelled'
+          )
+        ORDER BY created_at DESC
+        LIMIT 1
+        FOR UPDATE
+        `,
+        [
+          session.id,
+          numericTableId,
+        ]
+      );
+
     if (existingOrderResult.rows.length > 0) {
-      const existingOrder = existingOrderResult.rows[0];
+      const existingOrder =
+        existingOrderResult.rows[0];
 
       throw {
         status: 409,
@@ -203,80 +252,98 @@ async function placeOrder(req, res) {
     }
 
     // -------------------------------------------------------
-    // 6. Calculate total using server-side prices
+    // 7. Calculate total using database prices
     // -------------------------------------------------------
-    const total = items.reduce(
-      (sum, item) => {
-        const menuItemId = Number(item.menuItemId);
 
-        const price = parseFloat(
-          menuMap.get(menuItemId).price
-        );
+    const total =
+      normalizedItems.reduce(
+        (sum, item) => {
+          const menuItem =
+            menuMap.get(
+              item.menuItemId
+            );
 
-        return sum + price * item.quantity;
-      },
-      0
-    );
+          const price =
+            Number(menuItem.price);
 
-    // -------------------------------------------------------
-    // 7. Create order WITH session_id
-    // -------------------------------------------------------
-    const orderResult = await client.query(
-      `
-      INSERT INTO orders
-        (
-          restaurant_id,
-          table_id,
-          session_id,
-          total_amount,
-          special_notes
-        )
-      VALUES
-        ($1, $2, $3, $4, $5)
-      RETURNING *
-      `,
-      [
-        restaurantId,
-        tableId,
-        session.id,
-        total,
-        specialNotes || null,
-      ]
-    );
-
-    const order = orderResult.rows[0];
+          return (
+            sum +
+            price * item.quantity
+          );
+        },
+        0
+      );
 
     // -------------------------------------------------------
-    // 8. Insert order items
+    // 8. Create order
     // -------------------------------------------------------
-    const insertedItems = [];
 
-    for (const item of items) {
-      const menuItemId = Number(item.menuItemId);
-      const menuItem = menuMap.get(menuItemId);
-
-      const itemResult = await client.query(
+    const orderResult =
+      await client.query(
         `
-        INSERT INTO order_items
+        INSERT INTO orders
           (
-            order_id,
-            menu_item_id,
-            quantity,
-            unit_price,
-            notes
+            restaurant_id,
+            table_id,
+            session_id,
+            total_amount,
+            special_notes
           )
         VALUES
           ($1, $2, $3, $4, $5)
         RETURNING *
         `,
         [
-          order.id,
-          menuItemId,
-          item.quantity,
-          menuItem.price,
-          item.notes || null,
+          restaurantId,
+          numericTableId,
+          session.id,
+          total.toFixed(2),
+          typeof specialNotes === 'string'
+            ? specialNotes
+                .trim()
+                .slice(0, 1000)
+            : null,
         ]
       );
+
+    const order =
+      orderResult.rows[0];
+
+    // -------------------------------------------------------
+    // 9. Insert order items
+    // -------------------------------------------------------
+
+    const insertedItems = [];
+
+    for (const item of normalizedItems) {
+      const menuItem =
+        menuMap.get(
+          item.menuItemId
+        );
+
+      const itemResult =
+        await client.query(
+          `
+          INSERT INTO order_items
+            (
+              order_id,
+              menu_item_id,
+              quantity,
+              unit_price,
+              notes
+            )
+          VALUES
+            ($1, $2, $3, $4, $5)
+          RETURNING *
+          `,
+          [
+            order.id,
+            item.menuItemId,
+            item.quantity,
+            menuItem.price,
+            item.notes,
+          ]
+        );
 
       insertedItems.push(
         itemResult.rows[0]
@@ -284,13 +351,15 @@ async function placeOrder(req, res) {
     }
 
     // -------------------------------------------------------
-    // 9. Commit transaction
+    // 10. Commit
     // -------------------------------------------------------
+
     await client.query('COMMIT');
 
     // -------------------------------------------------------
-    // 10. Notify kitchen
+    // 11. Notify kitchen
     // -------------------------------------------------------
+
     const fullOrder = {
       ...order,
       items: insertedItems,
@@ -301,15 +370,14 @@ async function placeOrder(req, res) {
       fullOrder
     );
 
-    // -------------------------------------------------------
-    // 11. Response
-    // -------------------------------------------------------
-    return res.status(201).json(fullOrder);
-
+    return res.status(201).json(
+      fullOrder
+    );
   } catch (err) {
-    // Rollback transaction
     try {
-      await client.query('ROLLBACK');
+      await client.query(
+        'ROLLBACK'
+      );
     } catch (rollbackError) {
       console.error(
         'Rollback error:',
@@ -329,198 +397,314 @@ async function placeOrder(req, res) {
         err.message ||
         'Failed to place order',
     });
-
   } finally {
     client.release();
   }
 }
 
 /**
- * Get all active orders for a kitchen dashboard.
+ * Get all active orders for kitchen.
  */
-async function getActiveOrders(req, res) {
-  const requestedRestaurantId = Number(req.params.restaurantId);
-  const restaurantId = Number(req.staff.restaurantId);
+async function getActiveOrders(
+  req,
+  res
+) {
+  const requestedRestaurantId =
+    Number(req.params.restaurantId);
 
-  if (!Number.isInteger(requestedRestaurantId) || requestedRestaurantId !== restaurantId) {
-    return res.status(403).json({ error: 'Access denied' });
+  const restaurantId =
+    Number(req.staff.restaurantId);
+
+  if (
+    !Number.isInteger(
+      requestedRestaurantId
+    ) ||
+    requestedRestaurantId !==
+      restaurantId
+  ) {
+    return res.status(403).json({
+      error: 'Access denied',
+    });
   }
 
   try {
-    const ordersResult = await db.query(
-      `
-      SELECT *
-      FROM orders
-      WHERE restaurant_id = $1
-        AND status NOT IN ('served', 'cancelled')
-      ORDER BY created_at ASC
-      `,
-      [restaurantId]
-    );
+    const ordersResult =
+      await db.query(
+        `
+        SELECT *
+        FROM orders
+        WHERE restaurant_id = $1
+          AND status NOT IN (
+            'served',
+            'cancelled'
+          )
+        ORDER BY created_at ASC
+        `,
+        [restaurantId]
+      );
 
-    const orderIds = ordersResult.rows.map(
-      (order) => order.id
-    );
+    const orderIds =
+      ordersResult.rows.map(
+        (order) => order.id
+      );
 
     let itemsByOrder = {};
 
     if (orderIds.length > 0) {
-      const itemsResult = await db.query(
-        `
-        SELECT
-          oi.*,
-          mi.name,
-          mi.station
-        FROM order_items oi
-        JOIN menu_items mi
-          ON mi.id = oi.menu_item_id
-        WHERE oi.order_id = ANY($1::int[])
-        `,
-        [orderIds]
-      );
+      const itemsResult =
+        await db.query(
+          `
+          SELECT
+            oi.*,
+            mi.name,
+            mi.station
+          FROM order_items oi
+          LEFT JOIN menu_items mi
+            ON mi.id = oi.menu_item_id
+          WHERE oi.order_id =
+            ANY($1::int[])
+          ORDER BY oi.id
+          `,
+          [orderIds]
+        );
 
-      itemsByOrder = itemsResult.rows.reduce(
-        (acc, item) => {
-          (acc[item.order_id] ||= []).push(item);
-          return acc;
-        },
-        {}
-      );
+      itemsByOrder =
+        itemsResult.rows.reduce(
+          (acc, item) => {
+            if (!acc[item.order_id]) {
+              acc[item.order_id] = [];
+            }
+
+            acc[item.order_id].push(
+              item
+            );
+
+            return acc;
+          },
+          {}
+        );
     }
 
-    const orders = ordersResult.rows.map(
-      (order) => ({
-        ...order,
-        items: itemsByOrder[order.id] || [],
-      })
-    );
+    const orders =
+      ordersResult.rows.map(
+        (order) => ({
+          ...order,
+          items:
+            itemsByOrder[
+              order.id
+            ] || [],
+        })
+      );
 
-    res.json(orders);
-
+    return res.json(orders);
   } catch (err) {
     console.error(
       'getActiveOrders error:',
       err
     );
 
-    res.status(500).json({
-      error: 'Failed to fetch active orders',
+    return res.status(500).json({
+      error:
+        'Failed to fetch active orders',
     });
   }
 }
 
 /**
- * Get order by ID.
+ * Get a customer order.
  */
-async function getOrderById(req, res) {
-  const orderId = Number(req.params.orderId);
-  const { sessionToken } = req.query;
+async function getOrderById(
+  req,
+  res
+) {
+  const orderId =
+    Number(req.params.orderId);
 
-  if (!Number.isInteger(orderId) || !sessionToken) {
-    return res.status(400).json({ error: 'orderId and sessionToken are required' });
+  const {
+    sessionToken,
+  } = req.query;
+
+  if (
+    !Number.isInteger(orderId) ||
+    !sessionToken
+  ) {
+    return res.status(400).json({
+      error:
+        'orderId and sessionToken are required',
+    });
   }
 
   try {
-    const result = await db.query(
-      `
-      SELECT o.*
-      FROM orders o
-      JOIN table_sessions ts ON ts.id = o.session_id
-      WHERE o.id = $1
-        AND ts.session_token = $2
-        AND ts.status IN ('active', 'closed')
-      LIMIT 1
-      `,
-      [orderId, sessionToken]
-    );
+    const result =
+      await db.query(
+        `
+        SELECT
+          o.*
+        FROM orders o
+        JOIN table_sessions ts
+          ON ts.id = o.session_id
+        WHERE o.id = $1
+          AND ts.session_token = $2
+          AND ts.status IN (
+            'active',
+            'closed'
+          )
+        LIMIT 1
+        `,
+        [
+          orderId,
+          sessionToken,
+        ]
+      );
 
     if (result.rows.length === 0) {
-      return res.status(404).json({ error: 'Order not found' });
+      return res.status(404).json({
+        error: 'Order not found',
+      });
     }
 
-    res.json(result.rows[0]);
+    return res.json(
+      result.rows[0]
+    );
   } catch (err) {
-    console.error('getOrderById error:', err);
-    res.status(500).json({ error: 'Failed to fetch order' });
+    console.error(
+      'getOrderById error:',
+      err
+    );
+
+    return res.status(500).json({
+      error:
+        'Failed to fetch order',
+    });
   }
 }
 
 /**
- * Get order bill.
+ * Get customer bill.
  */
-async function getOrderBill(req, res) {
-  const orderId = Number(req.params.orderId);
-  const { sessionToken } = req.query;
+async function getOrderBill(
+  req,
+  res
+) {
+  const orderId =
+    Number(req.params.orderId);
 
-  if (!Number.isInteger(orderId) || !sessionToken) {
-    return res.status(400).json({ error: 'orderId and sessionToken are required' });
+  const {
+    sessionToken,
+  } = req.query;
+
+  if (
+    !Number.isInteger(orderId) ||
+    !sessionToken
+  ) {
+    return res.status(400).json({
+      error:
+        'orderId and sessionToken are required',
+    });
   }
 
   try {
-    const orderResult = await db.query(
-      `
-      SELECT
-        o.id,
-        o.total_amount,
-        o.status,
-        o.payment_status,
-        o.payment_method,
-        o.paid_at,
-        o.created_at,
-        t.table_number,
-        r.name AS restaurant_name
-      FROM orders o
-      JOIN tables t ON o.table_id = t.id
-      JOIN restaurants r ON o.restaurant_id = r.id
-      JOIN table_sessions ts ON ts.id = o.session_id
-      WHERE o.id = $1
-        AND ts.session_token = $2
-        AND ts.status IN ('active', 'closed')
-      LIMIT 1
-      `,
-      [orderId, sessionToken]
-    );
+    const orderResult =
+      await db.query(
+        `
+        SELECT
+          o.id,
+          o.total_amount,
+          o.status,
+          o.payment_status,
+          o.payment_method,
+          o.paid_at,
+          o.created_at,
+          t.table_number,
+          r.name AS restaurant_name
+        FROM orders o
+        JOIN tables t
+          ON t.id = o.table_id
+        JOIN restaurants r
+          ON r.id = o.restaurant_id
+        JOIN table_sessions ts
+          ON ts.id = o.session_id
+        WHERE o.id = $1
+          AND ts.session_token = $2
+          AND ts.status IN (
+            'active',
+            'closed'
+          )
+        LIMIT 1
+        `,
+        [
+          orderId,
+          sessionToken,
+        ]
+      );
 
-    if (orderResult.rows.length === 0) {
-      return res.status(404).json({ error: 'Order not found' });
+    if (
+      orderResult.rows.length === 0
+    ) {
+      return res.status(404).json({
+        error: 'Order not found',
+      });
     }
 
-    const itemsResult = await db.query(
-      `
-      SELECT mi.name, oi.quantity, oi.unit_price
-      FROM order_items oi
-      JOIN menu_items mi ON mi.id = oi.menu_item_id
-      WHERE oi.order_id = $1
-      ORDER BY mi.name
-      `,
-      [orderId]
-    );
+    const itemsResult =
+      await db.query(
+        `
+        SELECT
+          COALESCE(
+            mi.name,
+            'Deleted item'
+          ) AS name,
+          oi.quantity,
+          oi.unit_price
+        FROM order_items oi
+        LEFT JOIN menu_items mi
+          ON mi.id = oi.menu_item_id
+        WHERE oi.order_id = $1
+        ORDER BY oi.id
+        `,
+        [orderId]
+      );
 
-    res.json({
-      order: orderResult.rows[0],
-      items: itemsResult.rows,
+    return res.json({
+      order:
+        orderResult.rows[0],
+      items:
+        itemsResult.rows,
     });
   } catch (err) {
-    console.error('getOrderBill error:', err);
-    res.status(500).json({ error: 'Failed to fetch bill' });
+    console.error(
+      'getOrderBill error:',
+      err
+    );
+
+    return res.status(500).json({
+      error:
+        'Failed to fetch bill',
+    });
   }
 }
 
 /**
  * Update overall order status.
  *
- * Allowed transitions:
- *
  * placed     -> accepted / cancelled
  * accepted   -> preparing / cancelled
  * preparing  -> ready / cancelled
  * ready      -> served
- * served     -> nothing
- * cancelled  -> nothing
  */
-async function updateOrderStatus(req, res) {
-  const { orderId } = req.params;
-  const { status } = req.body;
+async function updateOrderStatus(
+  req,
+  res
+) {
+  const orderId =
+    Number(req.params.orderId);
+
+  const {
+    status,
+  } = req.body;
+
+  const restaurantId =
+    Number(req.staff.restaurantId);
 
   const allowedStatuses = [
     'placed',
@@ -531,71 +715,93 @@ async function updateOrderStatus(req, res) {
     'cancelled',
   ];
 
-  if (!allowedStatuses.includes(status)) {
+  if (
+    !Number.isInteger(orderId)
+  ) {
+    return res.status(400).json({
+      error: 'Invalid order ID',
+    });
+  }
+
+  if (
+    !allowedStatuses.includes(status)
+  ) {
     return res.status(400).json({
       error: 'Invalid order status',
     });
   }
 
-  const client = await db.getClient();
+  if (
+    !Number.isInteger(
+      restaurantId
+    )
+  ) {
+    return res.status(403).json({
+      error: 'Access denied',
+    });
+  }
+
+  const client =
+    await db.getClient();
 
   try {
     await client.query('BEGIN');
 
-    // -------------------------------------------------------
-    // 1. Get order
-    // -------------------------------------------------------
-    const existingOrderResult = await client.query(
-      `
-      SELECT
-        id,
-        restaurant_id,
-        table_id,
-        session_id,
-        status
-      FROM orders
-      WHERE id = $1
-      FOR UPDATE
-      `,
-      [orderId]
-    );
+    // IMPORTANT:
+    // Restaurant ownership is checked here.
+    const existingOrderResult =
+      await client.query(
+        `
+        SELECT
+          id,
+          restaurant_id,
+          table_id,
+          session_id,
+          status
+        FROM orders
+        WHERE id = $1
+          AND restaurant_id = $2
+        FOR UPDATE
+        `,
+        [
+          orderId,
+          restaurantId,
+        ]
+      );
 
-    if (existingOrderResult.rows.length === 0) {
-      await client.query('ROLLBACK');
+    if (
+      existingOrderResult.rows.length === 0
+    ) {
+      await client.query(
+        'ROLLBACK'
+      );
 
       return res.status(404).json({
-        error: 'Order not found',
+        error:
+          'Order not found',
       });
     }
 
     const existingOrder =
       existingOrderResult.rows[0];
 
-    // -------------------------------------------------------
-    // 2. Validate status transition
-    // -------------------------------------------------------
     const allowedTransitions = {
       placed: [
         'accepted',
         'cancelled',
       ],
-
       accepted: [
         'preparing',
         'cancelled',
       ],
-
       preparing: [
         'ready',
         'cancelled',
       ],
-
       ready: [
         'served',
       ],
-
       served: [],
-
       cancelled: [],
     };
 
@@ -604,7 +810,9 @@ async function updateOrderStatus(req, res) {
         existingOrder.status
       ].includes(status)
     ) {
-      await client.query('ROLLBACK');
+      await client.query(
+        'ROLLBACK'
+      );
 
       return res.status(409).json({
         error:
@@ -613,55 +821,60 @@ async function updateOrderStatus(req, res) {
       });
     }
 
-    // -------------------------------------------------------
-    // 3. Update order status
-    // -------------------------------------------------------
-    let statusUpdateQuery = `
+    let query = `
       UPDATE orders
       SET
         status = $1,
         updated_at = NOW()
     `;
 
-    const queryParams = [
-      status,
-      orderId,
-    ];
-
-    if (status === 'accepted') {
-      statusUpdateQuery += `,
+    if (
+      status === 'accepted'
+    ) {
+      query += `,
         accepted_at = NOW()
       `;
     }
 
-    if (status === 'ready') {
-      statusUpdateQuery += `,
+    if (
+      status === 'ready'
+    ) {
+      query += `,
         ready_at = NOW()
       `;
     }
 
-    if (status === 'served') {
-      statusUpdateQuery += `,
+    if (
+      status === 'served'
+    ) {
+      query += `,
         served_at = NOW()
       `;
     }
 
-    statusUpdateQuery += `
+    query += `
       WHERE id = $2
+        AND restaurant_id = $3
       RETURNING *
     `;
 
-    const orderResult = await client.query(
-      statusUpdateQuery,
-      queryParams
-    );
+    const orderResult =
+      await client.query(
+        query,
+        [
+          status,
+          orderId,
+          restaurantId,
+        ]
+      );
 
     const updatedOrder =
       orderResult.rows[0];
 
     // -------------------------------------------------------
-    // 4. If served, close table session
+    // When served, close the table session.
     // -------------------------------------------------------
+
     if (
       status === 'served' &&
       existingOrder.session_id
@@ -675,36 +888,29 @@ async function updateOrderStatus(req, res) {
         WHERE id = $1
           AND status = 'active'
         `,
-        [existingOrder.session_id]
-      );
-
-      console.log(
-        `Table session ${existingOrder.session_id} ` +
-        `closed for served order ${orderId}`
+        [
+          existingOrder.session_id,
+        ]
       );
     }
 
-    // -------------------------------------------------------
-    // 5. Commit transaction
-    // -------------------------------------------------------
-    await client.query('COMMIT');
+    await client.query(
+      'COMMIT'
+    );
 
-    // -------------------------------------------------------
-    // 6. Notify kitchen/customer/admin
-    // -------------------------------------------------------
     sockets.emitOrderStatusChange(
-      existingOrder.restaurant_id,
+      restaurantId,
       updatedOrder
     );
 
-    // -------------------------------------------------------
-    // 7. Response
-    // -------------------------------------------------------
-    return res.json(updatedOrder);
-
+    return res.json(
+      updatedOrder
+    );
   } catch (err) {
     try {
-      await client.query('ROLLBACK');
+      await client.query(
+        'ROLLBACK'
+      );
     } catch (rollbackError) {
       console.error(
         'Rollback error:',
@@ -713,74 +919,35 @@ async function updateOrderStatus(req, res) {
     }
 
     console.error(
-      '================================='
-    );
-    console.error(
-      'UPDATE ORDER STATUS ERROR'
-    );
-    console.error(
-      'orderId:',
-      orderId
-    );
-    console.error(
-      'requested status:',
-      status
-    );
-    console.error(
-      'message:',
-      err.message
-    );
-    console.error(
-      'code:',
-      err.code
-    );
-    console.error(
-      'detail:',
-      err.detail
-    );
-    console.error(
-      'hint:',
-      err.hint
-    );
-    console.error(
-      'stack:',
-      err.stack
-    );
-    console.error(
-      '================================='
+      'updateOrderStatus error:',
+      err
     );
 
-    return res.status(
-      err.status || 500
-    ).json({
+    return res.status(500).json({
       error:
-        err.message ||
         'Failed to update order status',
     });
-
   } finally {
     client.release();
   }
 }
 
 /**
- * Update a single dish's status.
- *
- * Allowed item statuses:
- * pending
- * preparing
- * ready
- * served
- * cancelled
+ * Update individual order-item status.
  */
-async function updateOrderItemStatus(req, res) {
-  const {
-    orderItemId,
-  } = req.params;
+async function updateOrderItemStatus(
+  req,
+  res
+) {
+  const orderItemId =
+    Number(req.params.orderItemId);
 
   const {
     itemStatus,
   } = req.body;
+
+  const restaurantId =
+    Number(req.staff.restaurantId);
 
   const allowedStatuses = [
     'pending',
@@ -790,383 +957,573 @@ async function updateOrderItemStatus(req, res) {
     'cancelled',
   ];
 
-  if (!allowedStatuses.includes(itemStatus)) {
+  if (
+    !Number.isInteger(
+      orderItemId
+    )
+  ) {
     return res.status(400).json({
-      error: 'Invalid item status',
+      error:
+        'Invalid order item ID',
+    });
+  }
+
+  if (
+    !allowedStatuses.includes(
+      itemStatus
+    )
+  ) {
+    return res.status(400).json({
+      error:
+        'Invalid item status',
+    });
+  }
+
+  if (
+    !Number.isInteger(
+      restaurantId
+    )
+  ) {
+    return res.status(403).json({
+      error: 'Access denied',
     });
   }
 
   try {
-    const existingItem = await db.query(
-      `
-      SELECT oi.item_status, o.restaurant_id, o.table_id
-      FROM order_items oi
-      JOIN orders o ON o.id = oi.order_id
-      WHERE oi.id = $1
-      LIMIT 1
-      `,
-      [orderItemId]
-    );
+    const existingItemResult =
+      await db.query(
+        `
+        SELECT
+          oi.id,
+          oi.order_id,
+          oi.item_status,
+          o.restaurant_id,
+          o.table_id,
+          o.status AS order_status
+        FROM order_items oi
+        JOIN orders o
+          ON o.id = oi.order_id
+        WHERE oi.id = $1
+        LIMIT 1
+        `,
+        [orderItemId]
+      );
 
-    if (existingItem.rows.length === 0) {
-      return res.status(404).json({ error: 'Order item not found' });
+    if (
+      existingItemResult.rows.length === 0
+    ) {
+      return res.status(404).json({
+        error:
+          'Order item not found',
+      });
     }
 
-    const current = existingItem.rows[0];
-    const restaurantId = Number(req.staff.restaurantId);
+    const existingItem =
+      existingItemResult.rows[0];
 
-    if (Number(current.restaurant_id) !== restaurantId) {
-      return res.status(403).json({ error: 'Access denied' });
+    if (
+      Number(
+        existingItem.restaurant_id
+      ) !== restaurantId
+    ) {
+      return res.status(403).json({
+        error: 'Access denied',
+      });
+    }
+
+    if (
+      [
+        'served',
+        'cancelled',
+      ].includes(
+        existingItem.order_status
+      )
+    ) {
+      return res.status(409).json({
+        error:
+          'Cannot update an item from a completed order',
+      });
     }
 
     const allowedTransitions = {
-      pending: ['preparing', 'cancelled'],
-      preparing: ['ready', 'cancelled'],
-      ready: ['served'],
+      pending: [
+        'preparing',
+        'cancelled',
+      ],
+      preparing: [
+        'ready',
+        'cancelled',
+      ],
+      ready: [
+        'served',
+      ],
       served: [],
       cancelled: [],
     };
 
-    if (!allowedTransitions[current.item_status]?.includes(itemStatus)) {
+    if (
+      !allowedTransitions[
+        existingItem.item_status
+      ]?.includes(itemStatus)
+    ) {
       return res.status(409).json({
-        error: `Cannot change item status from ${current.item_status} to ${itemStatus}`,
+        error:
+          `Cannot change item status from ` +
+          `${existingItem.item_status} to ${itemStatus}`,
       });
     }
 
-    const result = await db.query(
-      `
-      UPDATE order_items
-      SET item_status = $1
-      WHERE id = $2
-        AND item_status = $3
-      RETURNING *
-      `,
-      [itemStatus, orderItemId, current.item_status]
-    );
+    const result =
+      await db.query(
+        `
+        UPDATE order_items
+        SET item_status = $1
+        WHERE id = $2
+          AND item_status = $3
+        RETURNING *
+        `,
+        [
+          itemStatus,
+          orderItemId,
+          existingItem.item_status,
+        ]
+      );
 
-    if (result.rows.length === 0) {
-      return res.status(404).json({
-        error: 'Order item not found',
+    if (
+      result.rows.length === 0
+    ) {
+      return res.status(409).json({
+        error:
+          'Item status changed. Please refresh.',
       });
     }
 
-    const item = result.rows[0];
+    const item =
+      result.rows[0];
 
-    // -------------------------------------------------------
-    // Get order information for socket notification
-    // -------------------------------------------------------
-    const orderResult = await db.query(
-      `
-      SELECT
-        restaurant_id,
-        table_id
-      FROM orders
-      WHERE id = $1
-      `,
-      [item.order_id]
-    );
-
-    if (orderResult.rows.length === 0) {
-      return res.status(404).json({
-        error: 'Parent order not found',
-      });
-    }
-
-    const {
-      restaurant_id,
-      table_id,
-    } = orderResult.rows[0];
-
-    // -------------------------------------------------------
-    // Notify kitchen/customer/admin
-    // -------------------------------------------------------
     sockets.emitItemStatusChange(
-      restaurant_id,
+      restaurantId,
       {
-        table_id,
-        order_id: item.order_id,
+        table_id:
+          existingItem.table_id,
+        order_id:
+          item.order_id,
         item,
       }
     );
 
     return res.json(item);
-
   } catch (err) {
     console.error(
       'updateOrderItemStatus error:',
       err
     );
 
-    res.status(500).json({
-      error: 'Failed to update item status',
+    return res.status(500).json({
+      error:
+        'Failed to update item status',
     });
   }
 }
 
 /**
- * Basic operational analytics for the admin dashboard.
+ * Restaurant analytics.
  */
-async function getAnalytics(req, res) {
-  const requestedRestaurantId = Number(req.params.restaurantId);
-  const restaurantId = Number(req.staff.restaurantId);
-  const { days = 7 } = req.query;
+async function getAnalytics(
+  req,
+  res
+) {
+  const requestedRestaurantId =
+    Number(req.params.restaurantId);
 
-  if (!Number.isInteger(requestedRestaurantId) || requestedRestaurantId !== restaurantId) {
-    return res.status(403).json({ error: 'Access denied' });
+  const restaurantId =
+    Number(req.staff.restaurantId);
+
+  const requestedDays =
+    Number(req.query.days || 7);
+
+  if (
+    !Number.isInteger(
+      requestedRestaurantId
+    ) ||
+    requestedRestaurantId !==
+      restaurantId
+  ) {
+    return res.status(403).json({
+      error: 'Access denied',
+    });
+  }
+
+  const allowedDays = [
+    1,
+    7,
+    30,
+  ];
+
+  if (
+    !allowedDays.includes(
+      requestedDays
+    )
+  ) {
+    return res.status(400).json({
+      error:
+        'days must be 1, 7 or 30',
+    });
   }
 
   try {
-    const totalsResult = await db.query(
-      `
-      SELECT
-        COUNT(*) AS total_orders,
-        COALESCE(
-          SUM(total_amount),
-          0
-        ) AS total_revenue,
+    const totalsResult =
+      await db.query(
+        `
+        SELECT
+          COUNT(*) AS total_orders,
 
-        COALESCE(
-          AVG(
-            EXTRACT(
-              EPOCH FROM (
-                accepted_at - created_at
+          COALESCE(
+            SUM(total_amount),
+            0
+          ) AS total_revenue,
+
+          COALESCE(
+            AVG(
+              EXTRACT(
+                EPOCH FROM (
+                  accepted_at -
+                  created_at
+                )
               )
-            )
-          ),
-          0
-        ) AS avg_accept_seconds,
+            ) FILTER (
+              WHERE accepted_at IS NOT NULL
+            ),
+            0
+          ) AS avg_accept_seconds,
 
-        COALESCE(
-          AVG(
-            EXTRACT(
-              EPOCH FROM (
-                ready_at - created_at
+          COALESCE(
+            AVG(
+              EXTRACT(
+                EPOCH FROM (
+                  ready_at -
+                  created_at
+                )
               )
-            )
-          ),
-          0
-        ) AS avg_prep_seconds
+            ) FILTER (
+              WHERE ready_at IS NOT NULL
+            ),
+            0
+          ) AS avg_prep_seconds
 
-      FROM orders
+        FROM orders
+        WHERE restaurant_id = $1
+          AND created_at >=
+            NOW() -
+            ($2 || ' days')::interval
+        `,
+        [
+          restaurantId,
+          requestedDays,
+        ]
+      );
 
-      WHERE restaurant_id = $1
-        AND created_at >=
-          NOW() -
-          ($2 || ' days')::interval
-      `,
-      [
-        restaurantId,
-        days,
-      ]
-    );
+    const byStatusResult =
+      await db.query(
+        `
+        SELECT
+          status,
+          COUNT(*) AS count
+        FROM orders
+        WHERE restaurant_id = $1
+          AND created_at >=
+            NOW() -
+            ($2 || ' days')::interval
+        GROUP BY status
+        ORDER BY status
+        `,
+        [
+          restaurantId,
+          requestedDays,
+        ]
+      );
 
-    const byStatusResult = await db.query(
-      `
-      SELECT
-        status,
-        COUNT(*) AS count
-      FROM orders
-      WHERE restaurant_id = $1
-        AND created_at >=
-          NOW() -
-          ($2 || ' days')::interval
-      GROUP BY status
-      `,
-      [
-        restaurantId,
-        days,
-      ]
-    );
+    const byDayResult =
+      await db.query(
+        `
+        SELECT
+          DATE(created_at) AS day,
+          COUNT(*) AS count,
+          COALESCE(
+            SUM(total_amount),
+            0
+          ) AS revenue
+        FROM orders
+        WHERE restaurant_id = $1
+          AND created_at >=
+            NOW() -
+            ($2 || ' days')::interval
+        GROUP BY DATE(created_at)
+        ORDER BY day
+        `,
+        [
+          restaurantId,
+          requestedDays,
+        ]
+      );
 
-    const byDayResult = await db.query(
-      `
-      SELECT
-        DATE(created_at) AS day,
-        COUNT(*) AS count,
-        COALESCE(
-          SUM(total_amount),
-          0
-        ) AS revenue
-      FROM orders
-      WHERE restaurant_id = $1
-        AND created_at >=
-          NOW() -
-          ($2 || ' days')::interval
-      GROUP BY DATE(created_at)
-      ORDER BY day
-      `,
-      [
-        restaurantId,
-        days,
-      ]
-    );
-
-    res.json({
-      totals: totalsResult.rows[0],
-      byStatus: byStatusResult.rows,
-      byDay: byDayResult.rows,
+    return res.json({
+      totals:
+        totalsResult.rows[0],
+      byStatus:
+        byStatusResult.rows,
+      byDay:
+        byDayResult.rows,
     });
-
   } catch (err) {
     console.error(
       'getAnalytics error:',
       err
     );
 
-    res.status(500).json({
-      error: 'Failed to fetch analytics',
+    return res.status(500).json({
+      error:
+        'Failed to fetch analytics',
     });
   }
 }
 
 /**
- * Customer cancels an order.
- *
- * Currently allowed only while order is placed.
+ * Customer cancellation.
  */
-async function cancelOrder(req, res) {
-  const orderId = Number(req.params.orderId);
-  const { sessionToken } = req.body;
+async function cancelOrder(
+  req,
+  res
+) {
+  const orderId =
+    Number(req.params.orderId);
 
-  if (!Number.isInteger(orderId) || !sessionToken) {
-    return res.status(400).json({ error: 'orderId and sessionToken are required' });
+  const {
+    sessionToken,
+  } = req.body;
+
+  if (
+    !Number.isInteger(orderId) ||
+    !sessionToken
+  ) {
+    return res.status(400).json({
+      error:
+        'orderId and sessionToken are required',
+    });
   }
 
   try {
-    const existing = await db.query(
-      `
-      SELECT o.*
-      FROM orders o
-      JOIN table_sessions ts ON ts.id = o.session_id
-      WHERE o.id = $1
-        AND ts.session_token = $2
-        AND ts.status IN ('active', 'closed')
-      LIMIT 1
-      `,
-      [orderId, sessionToken]
-    );
+    const existing =
+      await db.query(
+        `
+        SELECT
+          o.*
+        FROM orders o
+        JOIN table_sessions ts
+          ON ts.id = o.session_id
+        WHERE o.id = $1
+          AND ts.session_token = $2
+          AND ts.status IN (
+            'active',
+            'closed'
+          )
+        LIMIT 1
+        `,
+        [
+          orderId,
+          sessionToken,
+        ]
+      );
 
-    if (existing.rows.length === 0) {
-      return res.status(404).json({ error: 'Order not found' });
+    if (
+      existing.rows.length === 0
+    ) {
+      return res.status(404).json({
+        error: 'Order not found',
+      });
     }
 
-    const order = existing.rows[0];
+    const order =
+      existing.rows[0];
 
-    if (order.status !== 'placed') {
-      return res.status(400).json({ error: 'Order can no longer be cancelled.' });
+    if (
+      order.status !== 'placed'
+    ) {
+      return res.status(400).json({
+        error:
+          'Order can no longer be cancelled.',
+      });
     }
 
-    const result = await db.query(
-      `
-      UPDATE orders
-      SET status = 'cancelled', updated_at = NOW()
-      WHERE id = $1 AND status = 'placed'
-      RETURNING *
-      `,
-      [orderId]
-    );
+    const result =
+      await db.query(
+        `
+        UPDATE orders
+        SET
+          status = 'cancelled',
+          updated_at = NOW()
+        WHERE id = $1
+          AND status = 'placed'
+        RETURNING *
+        `,
+        [orderId]
+      );
 
-    if (result.rows.length === 0) {
-      return res.status(409).json({ error: 'Order status changed. Please refresh.' });
+    if (
+      result.rows.length === 0
+    ) {
+      return res.status(409).json({
+        error:
+          'Order status changed. Please refresh.',
+      });
     }
 
-    const updatedOrder = result.rows[0];
+    const updatedOrder =
+      result.rows[0];
 
-    sockets.emitOrderStatusChange(updatedOrder.restaurant_id, updatedOrder);
-
-    res.json(updatedOrder);
-  } catch (err) {
-    console.error('cancelOrder error:', err);
-    res.status(500).json({ error: 'Failed to cancel order' });
-  }
-}
-
-/**
- * Get all pending payments for a restaurant.
- */
-async function getPendingPayments(req, res) {
-  const requestedRestaurantId = Number(req.params.restaurantId);
-  const restaurantId = Number(req.staff.restaurantId);
-
-  if (!Number.isInteger(requestedRestaurantId) || requestedRestaurantId !== restaurantId) {
-    return res.status(403).json({ error: 'Access denied' });
-  }
-
-  try {
-    const result = await db.query(
-      `
-      SELECT
-        o.id,
-        o.table_id,
-        o.total_amount,
-        o.payment_status,
-        o.created_at,
-        t.table_number
-      FROM orders o
-      JOIN tables t
-        ON o.table_id = t.id
-      WHERE o.restaurant_id = $1
-        AND o.status = 'served'
-        AND o.payment_status = 'pending'
-      ORDER BY o.created_at ASC
-      `,
-      [restaurantId]
+    sockets.emitOrderStatusChange(
+      updatedOrder.restaurant_id,
+      updatedOrder
     );
 
-    res.json(result.rows);
-
+    return res.json(
+      updatedOrder
+    );
   } catch (err) {
     console.error(
+      'cancelOrder error:',
       err
     );
 
-    res.status(500).json({
-      error: 'Failed to fetch pending payments',
+    return res.status(500).json({
+      error:
+        'Failed to cancel order',
     });
   }
 }
 
 /**
- * Get all paid orders.
+ * Get pending payments.
  */
-async function getPaidOrders(req, res) {
-  const requestedRestaurantId = Number(req.params.restaurantId);
-  const restaurantId = Number(req.staff.restaurantId);
+async function getPendingPayments(
+  req,
+  res
+) {
+  const requestedRestaurantId =
+    Number(req.params.restaurantId);
 
-  if (!Number.isInteger(requestedRestaurantId) || requestedRestaurantId !== restaurantId) {
-    return res.status(403).json({ error: 'Access denied' });
+  const restaurantId =
+    Number(req.staff.restaurantId);
+
+  if (
+    !Number.isInteger(
+      requestedRestaurantId
+    ) ||
+    requestedRestaurantId !==
+      restaurantId
+  ) {
+    return res.status(403).json({
+      error: 'Access denied',
+    });
   }
 
   try {
-    const result = await db.query(
-      `
-      SELECT
-        o.id,
-        o.total_amount,
-        o.payment_method,
-        o.payment_status,
-        o.paid_at,
-        o.created_at,
-        t.table_number
-      FROM orders o
-      JOIN tables t
-        ON o.table_id = t.id
-      WHERE o.restaurant_id = $1
-        AND o.payment_status = 'paid'
-      ORDER BY o.paid_at DESC
-      `,
-      [restaurantId]
+    const result =
+      await db.query(
+        `
+        SELECT
+          o.id,
+          o.table_id,
+          o.total_amount,
+          o.payment_status,
+          o.created_at,
+          t.table_number
+        FROM orders o
+        JOIN tables t
+          ON t.id = o.table_id
+        WHERE o.restaurant_id = $1
+          AND o.status = 'served'
+          AND o.payment_status = 'pending'
+        ORDER BY o.created_at ASC
+        `,
+        [restaurantId]
+      );
+
+    return res.json(
+      result.rows
     );
-
-    res.json(result.rows);
-
   } catch (err) {
     console.error(
+      'getPendingPayments error:',
       err
     );
 
-    res.status(500).json({
-      error: 'Failed to fetch paid orders',
+    return res.status(500).json({
+      error:
+        'Failed to fetch pending payments',
+    });
+  }
+}
+
+/**
+ * Get paid orders.
+ */
+async function getPaidOrders(
+  req,
+  res
+) {
+  const requestedRestaurantId =
+    Number(req.params.restaurantId);
+
+  const restaurantId =
+    Number(req.staff.restaurantId);
+
+  if (
+    !Number.isInteger(
+      requestedRestaurantId
+    ) ||
+    requestedRestaurantId !==
+      restaurantId
+  ) {
+    return res.status(403).json({
+      error: 'Access denied',
+    });
+  }
+
+  try {
+    const result =
+      await db.query(
+        `
+        SELECT
+          o.id,
+          o.total_amount,
+          o.payment_method,
+          o.payment_status,
+          o.paid_at,
+          o.created_at,
+          t.table_number
+        FROM orders o
+        JOIN tables t
+          ON t.id = o.table_id
+        WHERE o.restaurant_id = $1
+          AND o.payment_status = 'paid'
+        ORDER BY o.paid_at DESC
+        `,
+        [restaurantId]
+      );
+
+    return res.json(
+      result.rows
+    );
+  } catch (err) {
+    console.error(
+      'getPaidOrders error:',
+      err
+    );
+
+    return res.status(500).json({
+      error:
+        'Failed to fetch paid orders',
     });
   }
 }
@@ -1174,62 +1531,109 @@ async function getPaidOrders(req, res) {
 /**
  * Mark an order as paid.
  */
-async function markOrderPaid(req, res) {
-  const {
-    orderId,
-  } = req.params;
+async function markOrderPaid(
+  req,
+  res
+) {
+  const orderId =
+    Number(req.params.orderId);
 
-  const {
-    paymentMethod,
-  } = req.body;
+  const paymentMethod =
+    typeof req.body.paymentMethod ===
+    'string'
+      ? req.body.paymentMethod
+          .trim()
+          .slice(0, 30)
+      : '';
+
+  const restaurantId =
+    Number(req.staff.restaurantId);
+
+  const allowedMethods = [
+    'cash',
+    'card',
+    'upi',
+  ];
+
+  if (
+    !Number.isInteger(orderId)
+  ) {
+    return res.status(400).json({
+      error: 'Invalid order ID',
+    });
+  }
+
+  if (
+    !allowedMethods.includes(
+      paymentMethod.toLowerCase()
+    )
+  ) {
+    return res.status(400).json({
+      error:
+        'Payment method must be Cash, Card or UPI',
+    });
+  }
+
+  if (
+    !Number.isInteger(
+      restaurantId
+    )
+  ) {
+    return res.status(403).json({
+      error: 'Access denied',
+    });
+  }
 
   try {
-    const result = await db.query(
-      `
-      UPDATE orders
-      SET
-        payment_status = 'paid',
-        payment_method = $1,
-        paid_at = NOW()
-      WHERE id = $2
-        AND restaurant_id = $3
-        AND status = 'served'
-        AND payment_status = 'pending'
-      RETURNING *
-      `,
-      [
-        paymentMethod,
-        orderId,
-        Number(req.staff.restaurantId),
-      ]
-    );
+    const result =
+      await db.query(
+        `
+        UPDATE orders
+        SET
+          payment_status = 'paid',
+          payment_method = $1,
+          paid_at = NOW(),
+          updated_at = NOW()
+        WHERE id = $2
+          AND restaurant_id = $3
+          AND status = 'served'
+          AND payment_status = 'pending'
+        RETURNING *
+        `,
+        [
+          paymentMethod.toLowerCase(),
+          orderId,
+          restaurantId,
+        ]
+      );
 
-    if (result.rows.length === 0) {
+    if (
+      result.rows.length === 0
+    ) {
       return res.status(404).json({
-        error: 'Order not found',
+        error:
+          'Order not found or payment has already been processed',
       });
     }
 
-    const order = result.rows[0];
+    const order =
+      result.rows[0];
 
-    // -------------------------------------------------------
-    // Real-time payment update
-    // -------------------------------------------------------
     sockets.emitPaymentUpdate(
-      order.restaurant_id,
+      restaurantId,
       order
     );
 
-    res.json(order);
-
+    return res.json(order);
   } catch (err) {
     console.error(
       'markOrderPaid error:',
       err
     );
 
-    res.status(500).json({
-      error: 'Failed to update payment.',
+    return res.status(500).json({
+      error:
+        'Failed to update payment',
     });
   }
 }
