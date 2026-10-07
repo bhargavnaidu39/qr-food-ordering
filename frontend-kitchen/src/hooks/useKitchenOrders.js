@@ -295,28 +295,27 @@ export function useKitchenOrders(restaurantId) {
      * ORDER ITEM STATUS
      * =====================================================
      */
-    socket.on(
-      'order-item:status',
-      (updatedItem) => {
+ socket.on(
+  'order:item-status',
+  (data) => {
+    const updatedItem = data.item;
 
-        setOrders((prev) =>
-          prev.map((order) =>
-            order.id === updatedItem.order_id
-              ? {
-                  ...order,
-
-                  items: order.items.map((item) =>
-                    item.id === updatedItem.id
-                      ? updatedItem
-                      : item
-                  ),
-                }
-              : order
-          )
-        );
-      }
+    setOrders((prev) =>
+      prev.map((order) =>
+        order.id === data.order_id
+          ? {
+              ...order,
+              items: order.items.map((item) =>
+                item.id === updatedItem.id
+                  ? updatedItem
+                  : item
+              ),
+            }
+          : order
+      )
     );
-
+  }
+);
 
     /*
      * =====================================================
@@ -341,7 +340,7 @@ export function useKitchenOrders(restaurantId) {
       socket.off('disconnect');
       socket.off('order:new');
       socket.off('order:status');
-      socket.off('order-item:status');
+      socket.off('order:item-status');
 
       socket.disconnect();
 
