@@ -40,6 +40,10 @@ export default function BillPage() {
     state?.tableId ??
     savedOrder?.tableId;
 
+  const sessionToken =
+    state?.sessionToken ??
+    savedOrder?.sessionToken;
+
 
   const [bill, setBill] =
     useState(null);
@@ -65,7 +69,7 @@ export default function BillPage() {
       try {
 
         const { data } =
-          await getOrderBill(orderId);
+          await getOrderBill(orderId, sessionToken);
 
         setBill(data);
 
@@ -87,7 +91,7 @@ export default function BillPage() {
 
     loadBill();
 
-  }, [orderId]);
+  }, [orderId, sessionToken]);
 
 
   // ==========================================
