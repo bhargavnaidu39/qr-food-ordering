@@ -183,7 +183,10 @@ export default function MenuPage() {
         table.id
       );
 
-      socket.emit('join:table', table.id);
+      socket.emit('join:table', {
+        tableId: table.id,
+        sessionToken: table.sessionToken,
+      });
     };
 
     // Join immediately if socket is already connected
