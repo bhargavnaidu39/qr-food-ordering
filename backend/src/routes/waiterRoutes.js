@@ -8,20 +8,36 @@ const {
   updateWaiterRequestStatus,
 } = require('../controllers/waiterController');
 
-router.post('/', callWaiter);
+const {
+  requireAuth,
+  requireRole,
+} = require('../middleware/auth');
 
+// Customer
+router.post(
+  '/',
+  callWaiter
+);
+
+// Staff
 router.get(
   '/restaurant/:restaurantId',
+  requireAuth,
+  requireRole('admin', 'kitchen', 'waiter'),
   getWaiterRequests
 );
 
+// Customer
 router.get(
   '/table/:tableId/active',
   getActiveWaiterRequest
 );
 
+// Staff
 router.patch(
   '/:requestId/status',
+  requireAuth,
+  requireRole('admin', 'kitchen', 'waiter'),
   updateWaiterRequestStatus
 );
 
