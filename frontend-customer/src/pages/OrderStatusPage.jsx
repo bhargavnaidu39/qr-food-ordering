@@ -426,6 +426,7 @@ export default function OrderStatusPage() {
 
                     const status =
                       itemStatuses[itemId] ||
+                      item.item_status ||
                       item.status ||
                       'pending';
 
