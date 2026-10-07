@@ -150,8 +150,8 @@ async function deleteMenuItem(req, res) {
     const existing = await db.query(
       `SELECT id
        FROM menu_items
-       WHERE id = $1`,
-      [itemId]
+       WHERE id = $1 AND restaurant_id = $2`,
+      [itemId, Number(req.staff.restaurantId)]
     );
 
     if (existing.rows.length === 0) {
