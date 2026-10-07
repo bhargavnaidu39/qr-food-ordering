@@ -52,16 +52,10 @@ export const callWaiter = async (data) => {
 // ACTIVE WAITER REQUEST
 // --------------------------------------------------
 
-export const getActiveWaiterRequest = async (
-  tableId
-) => {
-  const response = await axiosInstance.get(
-    `/waiter-requests/table/${tableId}/active`
-  );
-
-  return response.data;
-};
-
+import {
+  callWaiter,
+  getActiveWaiterRequest,
+} from '../services/api';
 
 // --------------------------------------------------
 // UPDATE WAITER REQUEST
