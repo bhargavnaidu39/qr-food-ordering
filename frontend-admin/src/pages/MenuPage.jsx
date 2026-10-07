@@ -9,6 +9,13 @@ import {
   uploadMenuImage,
 } from '../api';
 
+const API_BASE =
+  import.meta.env.VITE_API_URL ||
+  'https://qr-food-backend-d54u.onrender.com/api';
+
+const SERVER_BASE =
+  API_BASE.replace(/\/api$/, '');
+
 const emptyForm = {
   name: '',
   description: '',
@@ -23,12 +30,10 @@ export default function MenuPage() {
   const { staff } = useAuth();
 
   const [categories, setCategories] = useState([]);
-  const [selectedCategory, setSelectedCategory] = useState('all');
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
 
   const [form, setForm] = useState(emptyForm);
-
   const [editingItem, setEditingItem] = useState(null);
 
   const [imageFile, setImageFile] = useState(null);
@@ -37,35 +42,48 @@ export default function MenuPage() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
-  // ---------------------------------------
-  // Load menu
-  // ---------------------------------------
+  // ==========================================
+  // LOAD MENU + CATEGORIES
+  // ==========================================
 
   async function loadMenu() {
-  setLoading(true);
+    if (!staff?.restaurantId) {
+      return;
+    }
 
-  try {
-    const [menuRes, categoryRes] = await Promise.all([
-      getFullMenu(staff.restaurantId),
-      getCategories(staff.restaurantId),
-    ]);
+    setLoading(true);
 
-    setItems(menuRes.data);
-    setCategories(categoryRes.data);
-  } catch (err) {
-    console.error(err);
-  } finally {
-    setLoading(false);
+    try {
+      const [menuRes, categoryRes] =
+        await Promise.all([
+          getFullMenu(staff.restaurantId),
+          getCategories(staff.restaurantId),
+        ]);
+
+      setItems(menuRes.data);
+      setCategories(categoryRes.data);
+    } catch (err) {
+      console.error(
+        'Failed to load menu:',
+        err
+      );
+
+      setError(
+        err.response?.data?.error ||
+          'Failed to load menu.'
+      );
+    } finally {
+      setLoading(false);
+    }
   }
-}
 
   useEffect(() => {
     loadMenu();
-  }, []);
+  }, [staff?.restaurantId]);
 
-  // ---------------------------------------
-  // Form helpers
-  // ---------------------------------------
+  // ==========================================
+  // FORM HELPERS
+  // ==========================================
 
   function handleChange(e) {
     const { name, value } = e.target;
@@ -84,27 +102,36 @@ export default function MenuPage() {
     setError('');
   }
 
-  // ---------------------------------------
-  // Image handling
-  // ---------------------------------------
+  // ==========================================
+  // IMAGE HANDLING
+  // ==========================================
 
   function handleImageChange(e) {
     const file = e.target.files?.[0];
 
-    if (!file) return;
+    if (!file) {
+      return;
+    }
 
     setImageFile(file);
 
-    const objectUrl = URL.createObjectURL(file);
+    const objectUrl =
+      URL.createObjectURL(file);
+
     setPreview(objectUrl);
   }
 
-  // ---------------------------------------
-  // Add / Update
-  // ---------------------------------------
+  // ==========================================
+  // ADD / UPDATE MENU ITEM
+  // ==========================================
 
   async function handleSubmit(e) {
     e.preventDefault();
+
+    if (!staff?.restaurantId) {
+      setError('Restaurant information is missing.');
+      return;
+    }
 
     setSubmitting(true);
     setError('');
@@ -112,26 +139,49 @@ export default function MenuPage() {
     try {
       let imageUrl = form.imageUrl || '';
 
-      // Upload new image if selected
+      // Upload image if selected
       if (imageFile) {
-        const fd = new FormData();
-        fd.append('image', imageFile);
+        const formData = new FormData();
 
-        const uploadRes = await uploadMenuImage(fd);
+        formData.append(
+          'image',
+          imageFile
+        );
 
-        imageUrl = uploadRes.data.imageUrl;
+        const uploadRes =
+          await uploadMenuImage(formData);
+
+        imageUrl =
+          uploadRes.data.imageUrl || '';
       }
 
       const payload = {
-        restaurantId: staff.restaurantId,
-        categoryId: form.categoryId || null,
-        name: form.name.trim(),
-        description: form.description.trim(),
-        price: parseFloat(form.price),
-        station: form.station.trim() || null,
+        restaurantId:
+          staff.restaurantId,
+
+        categoryId:
+          form.categoryId || null,
+
+        name:
+          form.name.trim(),
+
+        description:
+          form.description.trim(),
+
+        price:
+          parseFloat(form.price),
+
+        station:
+          form.station.trim() || null,
+
         avgPrepMinutes:
-          parseInt(form.avgPrepMinutes, 10) || 10,
-        imageUrl: imageUrl || null,
+          parseInt(
+            form.avgPrepMinutes,
+            10
+          ) || 10,
+
+        imageUrl:
+          imageUrl || null,
       };
 
       // UPDATE
@@ -144,24 +194,17 @@ export default function MenuPage() {
 
       // CREATE
       else {
-       await createMenuItem({
-  restaurantId: staff.restaurantId,
-  categoryId: form.categoryId,
-  name: form.name,
-  description: form.description,
-  price: parseFloat(form.price),
-  station: form.station || null,
-  avgPrepMinutes:
-    parseInt(form.avgPrepMinutes, 10) || 10,
-  imageUrl,
-});
+        await createMenuItem(payload);
       }
 
       resetForm();
 
       await loadMenu();
     } catch (err) {
-      console.error(err);
+      console.error(
+        'Failed to save menu item:',
+        err
+      );
 
       setError(
         err.response?.data?.error ||
@@ -172,27 +215,33 @@ export default function MenuPage() {
     }
   }
 
-  // ---------------------------------------
-  // Edit
-  // ---------------------------------------
+  // ==========================================
+  // EDIT MENU ITEM
+  // ==========================================
 
   function handleEdit(item) {
     setEditingItem(item);
 
-   setForm({
-  name: item.name || '',
-  description: item.description || '',
-  price: item.price || '',
-  categoryId: item.category_id || '',
-  station: item.station || '',
-  avgPrepMinutes: item.avg_prep_minutes || 10,
-  imageUrl: item.image_url || '',
-});
+    setForm({
+      name: item.name || '',
+      description:
+        item.description || '',
+      price: item.price ?? '',
+      categoryId:
+        item.category_id ?? '',
+      station:
+        item.station || '',
+      avgPrepMinutes:
+        item.avg_prep_minutes || 10,
+      imageUrl:
+        item.image_url || '',
+    });
+
     setImageFile(null);
 
     if (item.image_url) {
       setPreview(
-        `http://localhost:5000${item.image_url}`
+        `${SERVER_BASE}${item.image_url}`
       );
     } else {
       setPreview('');
@@ -206,30 +255,36 @@ export default function MenuPage() {
     });
   }
 
-
-  // ---------------------------------------
-  // Toggle availability
-  // ---------------------------------------
+  // ==========================================
+  // TOGGLE AVAILABILITY
+  // ==========================================
 
   async function handleToggle(item) {
-    const oldValue = item.is_available;
+    const oldValue =
+      item.is_available;
 
-    // Optimistic UI
+    // Optimistic UI update
     setItems((prev) =>
       prev.map((menuItem) =>
         menuItem.id === item.id
           ? {
               ...menuItem,
-              is_available: !oldValue,
+              is_available:
+                !oldValue,
             }
           : menuItem
       )
     );
 
     try {
-      await toggleAvailability(item.id);
+      await toggleAvailability(
+        item.id
+      );
     } catch (err) {
-      console.error(err);
+      console.error(
+        'Failed to update availability:',
+        err
+      );
 
       // Restore old value
       setItems((prev) =>
@@ -237,7 +292,8 @@ export default function MenuPage() {
           menuItem.id === item.id
             ? {
                 ...menuItem,
-                is_available: oldValue,
+                is_available:
+                  oldValue,
               }
             : menuItem
         )
@@ -250,9 +306,9 @@ export default function MenuPage() {
     }
   }
 
-  // ---------------------------------------
-  // Render
-  // ---------------------------------------
+  // ==========================================
+  // RENDER
+  // ==========================================
 
   return (
     <div className="min-h-screen">
@@ -260,11 +316,9 @@ export default function MenuPage() {
       {/* HEADER */}
 
       <div className="mb-8">
-
         <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
 
           <div>
-
             <h1 className="text-3xl font-bold text-gray-800">
               Menu Management
             </h1>
@@ -272,11 +326,9 @@ export default function MenuPage() {
             <p className="text-gray-500 mt-1">
               Add, edit and manage your restaurant menu.
             </p>
-
           </div>
 
           <div className="bg-white shadow-sm rounded-xl px-5 py-3">
-
             <p className="text-xs text-gray-500">
               Total Items
             </p>
@@ -284,23 +336,21 @@ export default function MenuPage() {
             <p className="text-2xl font-bold text-indigo-600">
               {items.length}
             </p>
-
           </div>
 
         </div>
-
       </div>
 
       {/* ERROR */}
 
       {error && (
         <div className="mb-6 bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-xl">
-
           <div className="flex justify-between items-center gap-4">
 
             <span>{error}</span>
 
             <button
+              type="button"
               onClick={() => setError('')}
               className="font-bold text-red-500 hover:text-red-700"
             >
@@ -308,7 +358,6 @@ export default function MenuPage() {
             </button>
 
           </div>
-
         </div>
       )}
 
@@ -319,23 +368,17 @@ export default function MenuPage() {
         <div className="flex items-center justify-between mb-6">
 
           <div>
-
             <h2 className="text-xl font-bold text-gray-800">
-
               {editingItem
                 ? 'Edit Menu Item'
                 : 'Add Menu Item'}
-
             </h2>
 
             <p className="text-sm text-gray-500 mt-1">
-
               {editingItem
                 ? 'Update the selected menu item.'
                 : 'Create a new item for your restaurant menu.'}
-
             </p>
-
           </div>
 
           {editingItem && (
@@ -357,7 +400,6 @@ export default function MenuPage() {
             {/* NAME */}
 
             <div>
-
               <label className="block text-sm font-medium text-gray-700 mb-2">
                 Item Name
               </label>
@@ -370,13 +412,11 @@ export default function MenuPage() {
                 required
                 className="w-full border border-gray-200 rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-indigo-400"
               />
-
             </div>
 
             {/* PRICE */}
 
             <div>
-
               <label className="block text-sm font-medium text-gray-700 mb-2">
                 Price
               </label>
@@ -392,35 +432,42 @@ export default function MenuPage() {
                 required
                 className="w-full border border-gray-200 rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-indigo-400"
               />
-{/* CATEGORY */}
+            </div>
 
-<div>
-  <label className="block text-sm font-medium text-gray-700 mb-2">
-    Category
-  </label>
+            {/* CATEGORY */}
 
-  <select
-    name="categoryId"
-    value={form.categoryId}
-    onChange={handleChange}
-    required
-    className="w-full border border-gray-200 rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-indigo-400"
-  >
-    <option value="">Select Category</option>
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-2">
+                Category
+              </label>
 
-    {categories.map((category) => (
-      <option key={category.id} value={category.id}>
-        {category.name}
-      </option>
-    ))}
-  </select>
-</div>
+              <select
+                name="categoryId"
+                value={form.categoryId}
+                onChange={handleChange}
+                required
+                className="w-full border border-gray-200 rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-indigo-400"
+              >
+                <option value="">
+                  Select Category
+                </option>
+
+                {categories.map(
+                  (category) => (
+                    <option
+                      key={category.id}
+                      value={category.id}
+                    >
+                      {category.name}
+                    </option>
+                  )
+                )}
+              </select>
             </div>
 
             {/* DESCRIPTION */}
 
             <div className="md:col-span-2">
-
               <label className="block text-sm font-medium text-gray-700 mb-2">
                 Description
               </label>
@@ -433,13 +480,11 @@ export default function MenuPage() {
                 rows="3"
                 className="w-full border border-gray-200 rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-indigo-400 resize-none"
               />
-
             </div>
 
             {/* STATION */}
 
             <div>
-
               <label className="block text-sm font-medium text-gray-700 mb-2">
                 Kitchen Station
               </label>
@@ -451,13 +496,11 @@ export default function MenuPage() {
                 placeholder="Example: Main Kitchen"
                 className="w-full border border-gray-200 rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-indigo-400"
               />
-
             </div>
 
-            {/* PREP TIME */}
+            {/* PREPARATION TIME */}
 
             <div>
-
               <label className="block text-sm font-medium text-gray-700 mb-2">
                 Preparation Time
               </label>
@@ -471,13 +514,11 @@ export default function MenuPage() {
                 placeholder="10"
                 className="w-full border border-gray-200 rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-indigo-400"
               />
-
             </div>
 
             {/* IMAGE */}
 
             <div className="md:col-span-2">
-
               <label className="block text-sm font-medium text-gray-700 mb-2">
                 Food Image
               </label>
@@ -488,7 +529,6 @@ export default function MenuPage() {
                 onChange={handleImageChange}
                 className="w-full border border-gray-200 rounded-xl px-4 py-3"
               />
-
             </div>
 
           </div>
@@ -506,12 +546,11 @@ export default function MenuPage() {
 
                 <img
                   src={preview}
-                  alt="Preview"
+                  alt="Menu item preview"
                   className="w-full h-full object-cover"
                 />
 
               </div>
-
             </div>
           )}
 
@@ -524,13 +563,11 @@ export default function MenuPage() {
               disabled={submitting}
               className="px-6 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-semibold shadow-md transition disabled:opacity-50"
             >
-
               {submitting
                 ? 'Saving...'
                 : editingItem
                 ? 'Update Menu Item'
                 : 'Add Menu Item'}
-
             </button>
 
             {editingItem && (
@@ -546,45 +583,20 @@ export default function MenuPage() {
           </div>
 
         </form>
-
       </div>
 
       {/* MENU ITEMS */}
 
       <div>
 
-        <div className="flex items-center justify-between mb-5">
+        <div className="mb-5">
+          <h2 className="text-2xl font-bold text-gray-800">
+            Menu Items
+          </h2>
 
-          <div>
-
-            <h2 className="text-2xl font-bold text-gray-800">
-              Menu Items
-            </h2>
-<select
-  className="border rounded w-full p-2"
-  value={form.categoryId || ''}
-  onChange={(e) =>
-    setForm({
-      ...form,
-      categoryId: e.target.value,
-    })
-  }
-  required
->
-  <option value="">Select Category</option>
-
-  {categories.map((category) => (
-    <option key={category.id} value={category.id}>
-      {category.name}
-    </option>
-  ))}
-</select>
-            <p className="text-sm text-gray-500">
-              Manage your existing food items.
-            </p>
-
-          </div>
-
+          <p className="text-sm text-gray-500 mt-1">
+            Manage your existing food items.
+          </p>
         </div>
 
         {/* LOADING */}
@@ -592,211 +604,190 @@ export default function MenuPage() {
         {loading && (
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
 
-            {[1, 2, 3].map((item) => (
-              <div
-                key={item}
-                className="bg-white rounded-2xl shadow p-4 animate-pulse"
-              >
+            {[1, 2, 3].map(
+              (item) => (
+                <div
+                  key={item}
+                  className="bg-white rounded-2xl shadow p-4 animate-pulse"
+                >
+                  <div className="h-48 bg-gray-200 rounded-xl mb-4" />
 
-                <div className="h-48 bg-gray-200 rounded-xl mb-4" />
+                  <div className="h-5 bg-gray-200 rounded mb-3" />
 
-                <div className="h-5 bg-gray-200 rounded mb-3" />
-
-                <div className="h-4 bg-gray-200 rounded w-2/3" />
-
-              </div>
-            ))}
+                  <div className="h-4 bg-gray-200 rounded w-2/3" />
+                </div>
+              )
+            )}
 
           </div>
         )}
 
         {/* EMPTY */}
 
-        {!loading && items.length === 0 && (
-          <div className="bg-white rounded-2xl shadow p-12 text-center">
+        {!loading &&
+          items.length === 0 && (
+            <div className="bg-white rounded-2xl shadow p-12 text-center">
 
-            <div className="text-5xl mb-4">
-              🍽️
+              <div className="text-5xl mb-4">
+                🍽️
+              </div>
+
+              <h3 className="text-xl font-bold text-gray-700">
+                No menu items yet
+              </h3>
+
+              <p className="text-gray-500 mt-2">
+                Add your first menu item using the form above.
+              </p>
+
             </div>
-
-            <h3 className="text-xl font-bold text-gray-700">
-              No menu items yet
-            </h3>
-
-            <p className="text-gray-500 mt-2">
-              Add your first menu item using the form above.
-            </p>
-
-          </div>
-        )}
+          )}
 
         {/* CARDS */}
 
-        {!loading && items.length > 0 && (
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
+        {!loading &&
+          items.length > 0 && (
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
 
-            {items.map((item) => (
+              {items.map((item) => (
+                <div
+                  key={item.id}
+                  className={`group bg-white rounded-2xl overflow-hidden shadow-md hover:shadow-xl transition-all duration-300 border ${
+                    item.is_available
+                      ? 'border-gray-100'
+                      : 'border-red-200'
+                  }`}
+                >
 
-              <div
-                key={item.id}
-                className={`group bg-white rounded-2xl overflow-hidden shadow-md hover:shadow-xl transition-all duration-300 border ${
-                  item.is_available
-                    ? 'border-gray-100'
-                    : 'border-red-200'
-                }`}
-              >
+                  {/* IMAGE */}
 
-                {/* IMAGE */}
+                  <div className="relative h-52 bg-gradient-to-br from-indigo-100 to-purple-100 overflow-hidden">
 
-                <div className="relative h-52 bg-gradient-to-br from-indigo-100 to-purple-100 overflow-hidden">
+                    {item.image_url ? (
+                      <img
+                        src={`${SERVER_BASE}${item.image_url}`}
+                        alt={item.name}
+                        className={`w-full h-full object-cover transition-transform duration-500 group-hover:scale-105 ${
+                          !item.is_available
+                            ? 'grayscale'
+                            : ''
+                        }`}
+                      />
+                    ) : (
+                      <div className="w-full h-full flex items-center justify-center">
+                        <span className="text-6xl">
+                          🍽️
+                        </span>
+                      </div>
+                    )}
 
-                  {item.image_url ? (
+                    {/* STATUS */}
 
-                    <img
-                      src={`http://localhost:5000${item.image_url}`}
-                      alt={item.name}
-                      className={`w-full h-full object-cover transition-transform duration-500 group-hover:scale-105 ${
-                        !item.is_available
-                          ? 'grayscale'
-                          : ''
-                      }`}
-                    />
-
-                  ) : (
-
-                    <div className="w-full h-full flex items-center justify-center">
-
-                      <span className="text-6xl">
-                        🍽️
+                    <div className="absolute top-3 left-3">
+                      <span
+                        className={`px-3 py-1 rounded-full text-xs font-semibold shadow ${
+                          item.is_available
+                            ? 'bg-green-500 text-white'
+                            : 'bg-red-500 text-white'
+                        }`}
+                      >
+                        {item.is_available
+                          ? 'Available'
+                          : 'Unavailable'}
                       </span>
-
                     </div>
 
-                  )}
+                    {/* PRICE */}
 
-                  {/* STATUS */}
-
-                  <div className="absolute top-3 left-3">
-
-                    <span
-                      className={`px-3 py-1 rounded-full text-xs font-semibold shadow ${
-                        item.is_available
-                          ? 'bg-green-500 text-white'
-                          : 'bg-red-500 text-white'
-                      }`}
-                    >
-
-                      {item.is_available
-                        ? 'Available'
-                        : 'Unavailable'}
-
-                    </span>
+                    <div className="absolute top-3 right-3">
+                      <span className="bg-white/95 backdrop-blur px-3 py-1 rounded-full font-bold text-gray-800 shadow">
+                        ₹
+                        {Number(
+                          item.price
+                        ).toFixed(2)}
+                      </span>
+                    </div>
 
                   </div>
 
-                  {/* PRICE */}
+                  {/* CONTENT */}
 
-                  <div className="absolute top-3 right-3">
+                  <div className="p-5">
 
-                    <span className="bg-white/95 backdrop-blur px-3 py-1 rounded-full font-bold text-gray-800 shadow">
+                    <h3 className="text-xl font-bold text-gray-800">
+                      {item.name}
+                    </h3>
 
-                      ₹{Number(item.price).toFixed(2)}
+                    {item.station && (
+                      <p className="text-xs text-indigo-600 font-medium mt-1">
+                        📍 {item.station}
+                      </p>
+                    )}
 
-                    </span>
+                    <p className="text-gray-500 text-sm mt-3 min-h-[40px]">
+                      {item.description ||
+                        'No description available.'}
+                    </p>
 
-                  </div>
+                    {/* INFO */}
 
-                </div>
+                    <div className="flex gap-3 mt-4 flex-wrap">
 
-                {/* CONTENT */}
+                      <span className="bg-gray-100 text-gray-600 text-xs px-3 py-1.5 rounded-full">
+                        ⏱{' '}
+                        {item.avg_prep_minutes ||
+                          10}{' '}
+                        min
+                      </span>
 
-                <div className="p-5">
-
-                  <div className="flex items-start justify-between gap-3">
-
-                    <div>
-
-                      <h3 className="text-xl font-bold text-gray-800">
-                        {item.name}
-                      </h3>
-
-                      {item.station && (
-                        <p className="text-xs text-indigo-600 font-medium mt-1">
-                          📍 {item.station}
-                        </p>
+                      {item.category_name && (
+                        <span className="bg-indigo-50 text-indigo-600 text-xs px-3 py-1.5 rounded-full">
+                          {item.category_name}
+                        </span>
                       )}
 
                     </div>
 
+                    {/* ACTIONS */}
+
+                    <div className="grid grid-cols-2 gap-2 mt-5">
+
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleToggle(item)
+                        }
+                        className={`py-2 rounded-lg text-xs font-semibold transition ${
+                          item.is_available
+                            ? 'bg-green-50 text-green-700 hover:bg-green-100'
+                            : 'bg-red-50 text-red-700 hover:bg-red-100'
+                        }`}
+                      >
+                        {item.is_available
+                          ? 'Available'
+                          : 'Unavailable'}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleEdit(item)
+                        }
+                        className="py-2 rounded-lg text-xs font-semibold bg-indigo-50 text-indigo-700 hover:bg-indigo-100 transition"
+                      >
+                        ✏️ Edit
+                      </button>
+
+                    </div>
+
                   </div>
-
-                  <p className="text-gray-500 text-sm mt-3 min-h-[40px]">
-
-                    {item.description ||
-                      'No description available.'}
-
-                  </p>
-
-                  {/* INFO */}
-
-                  <div className="flex gap-3 mt-4">
-
-                    <span className="bg-gray-100 text-gray-600 text-xs px-3 py-1.5 rounded-full">
-                      ⏱ {item.avg_prep_minutes || 10} min
-                    </span>
-
-                    {item.category_name && (
-                      <span className="bg-indigo-50 text-indigo-600 text-xs px-3 py-1.5 rounded-full">
-                        {item.category_name}
-                      </span>
-                    )}
-
-                  </div>
-
-                  {/* ACTIONS */}
-
-                  <div className="grid grid-cols-3 gap-2 mt-5">
-
-                    {/* AVAILABILITY */}
-
-                    <button
-                      onClick={() => handleToggle(item)}
-                      className={`py-2 rounded-lg text-xs font-semibold transition ${
-                        item.is_available
-                          ? 'bg-green-50 text-green-700 hover:bg-green-100'
-                          : 'bg-red-50 text-red-700 hover:bg-red-100'
-                      }`}
-                    >
-
-                      {item.is_available
-                        ? 'Available'
-                        : 'Unavailable'}
-
-                    </button>
-
-                    {/* EDIT */}
-
-                    <button
-                      onClick={() => handleEdit(item)}
-                      className="py-2 rounded-lg text-xs font-semibold bg-indigo-50 text-indigo-700 hover:bg-indigo-100 transition"
-                    >
-                      ✏️ Edit
-                    </button>
-
-      
-                  </div>
-
                 </div>
+              ))}
 
-              </div>
-
-            ))}
-
-          </div>
-        )}
+            </div>
+          )}
 
       </div>
-
     </div>
   );
 }
