@@ -13,53 +13,124 @@ function initSockets(io) {
   io.on('connection', (socket) => {
     console.log('Socket connected:', socket.id);
 
+    // ======================================================
+    // JOIN KITCHEN ROOM
+    // ======================================================
+
     socket.on('join:kitchen', (payload) => {
       try {
         const token = payload?.token;
-        const restaurantId = Number(payload?.restaurantId);
-        const decoded = jwt.verify(token, process.env.JWT_SECRET);
+        const restaurantId = Number(
+          payload?.restaurantId
+        );
+
+        if (!token || !Number.isInteger(restaurantId)) {
+          return socket.emit('socket:error', {
+            error: 'Invalid staff session',
+          });
+        }
+
+        const decoded = jwt.verify(
+          token,
+          process.env.JWT_SECRET
+        );
 
         if (
-          !Number.isInteger(restaurantId) ||
           Number(decoded.restaurantId) !== restaurantId ||
-          !['admin', 'kitchen', 'waiter'].includes(decoded.role)
+          !['admin', 'kitchen', 'waiter'].includes(
+            decoded.role
+          )
         ) {
-          return socket.emit('socket:error', { error: 'Access denied' });
+          return socket.emit('socket:error', {
+            error: 'Access denied',
+          });
         }
 
         socket.join(`kitchen:${restaurantId}`);
-      } catch {
-        socket.emit('socket:error', { error: 'Invalid staff session' });
+
+        console.log(
+          `Socket ${socket.id} joined kitchen:${restaurantId}`
+        );
+      } catch (err) {
+        console.error(
+          'join:kitchen error:',
+          err.message
+        );
+
+        socket.emit('socket:error', {
+          error: 'Invalid staff session',
+        });
       }
     });
+
+    // ======================================================
+    // JOIN ADMIN ROOM
+    // ======================================================
 
     socket.on('join:admin', (payload) => {
       try {
         const token = payload?.token;
-        const restaurantId = Number(payload?.restaurantId);
-        const decoded = jwt.verify(token, process.env.JWT_SECRET);
+        const restaurantId = Number(
+          payload?.restaurantId
+        );
+
+        if (!token || !Number.isInteger(restaurantId)) {
+          return socket.emit('socket:error', {
+            error: 'Invalid admin session',
+          });
+        }
+
+        const decoded = jwt.verify(
+          token,
+          process.env.JWT_SECRET
+        );
 
         if (
-          !Number.isInteger(restaurantId) ||
           Number(decoded.restaurantId) !== restaurantId ||
           decoded.role !== 'admin'
         ) {
-          return socket.emit('socket:error', { error: 'Access denied' });
+          return socket.emit('socket:error', {
+            error: 'Access denied',
+          });
         }
 
         socket.join(`admin:${restaurantId}`);
-      } catch {
-        socket.emit('socket:error', { error: 'Invalid admin session' });
+
+        console.log(
+          `Socket ${socket.id} joined admin:${restaurantId}`
+        );
+      } catch (err) {
+        console.error(
+          'join:admin error:',
+          err.message
+        );
+
+        socket.emit('socket:error', {
+          error: 'Invalid admin session',
+        });
       }
     });
 
+    // ======================================================
+    // JOIN CUSTOMER TABLE ROOM
+    // ======================================================
+
     socket.on('join:table', async (payload) => {
       try {
-        const tableId = Number(payload?.tableId);
-        const sessionToken = payload?.sessionToken;
+        const tableId = Number(
+          payload?.tableId
+        );
 
-        if (!Number.isInteger(tableId) || !sessionToken) {
-          return socket.emit('socket:error', { error: 'Invalid table session' });
+        const sessionToken =
+          payload?.sessionToken;
+
+        if (
+          !Number.isInteger(tableId) ||
+          !sessionToken
+        ) {
+          return socket.emit('socket:error', {
+            error: 'Invalid table session',
+          });
         }
 
         const result = await db.query(
@@ -68,34 +139,53 @@ function initSockets(io) {
           FROM table_sessions
           WHERE table_id = $1
             AND session_token = $2
-            AND status IN ('active', 'closed')
+            AND status = 'active'
           LIMIT 1
           `,
           [tableId, sessionToken]
         );
 
         if (result.rows.length === 0) {
-          return socket.emit('socket:error', { error: 'Invalid table session' });
+          return socket.emit('socket:error', {
+            error: 'Invalid or expired table session',
+          });
         }
 
         socket.join(`table:${tableId}`);
+
+        console.log(
+          `Socket ${socket.id} joined table:${tableId}`
+        );
       } catch (err) {
-        console.error('join:table error:', err);
-        socket.emit('socket:error', { error: 'Unable to join table' });
+        console.error(
+          'join:table error:',
+          err
+        );
+
+        socket.emit('socket:error', {
+          error: 'Unable to join table',
+        });
       }
     });
 
+    // ======================================================
+    // DISCONNECT
+    // ======================================================
+
     socket.on('disconnect', () => {
-      console.log('Socket disconnected:', socket.id);
+      console.log(
+        'Socket disconnected:',
+        socket.id
+      );
     });
   });
 }
 
 // ==========================================================
-// NEW WAITER REQUEST
-// KITCHEN RECEIVES THIS
+// WAITER REQUEST
 // ==========================================================
 
+// New waiter request → Kitchen
 function emitNewWaiterRequest(
   restaurantId,
   request
@@ -104,14 +194,8 @@ function emitNewWaiterRequest(
     console.log(
       'Socket.IO not initialized'
     );
-
     return;
   }
-
-  console.log(
-    'EMIT waiter:new-request:',
-    request
-  );
 
   ioInstance
     .to(`kitchen:${restaurantId}`)
@@ -121,11 +205,7 @@ function emitNewWaiterRequest(
     );
 }
 
-// ==========================================================
-// WAITER STATUS UPDATE
-// CUSTOMER + KITCHEN + ADMIN RECEIVE THIS
-// ==========================================================
-
+// Waiter status → Customer + Kitchen + Admin
 function emitWaiterRequestStatus(
   restaurantId,
   tableId,
@@ -135,14 +215,8 @@ function emitWaiterRequestStatus(
     console.log(
       'Socket.IO not initialized'
     );
-
     return;
   }
-
-  console.log(
-    'EMIT waiter:status:',
-    request
-  );
 
   // Kitchen
   ioInstance
@@ -152,7 +226,7 @@ function emitWaiterRequestStatus(
       request
     );
 
-  // Customer table
+  // Customer
   ioInstance
     .to(`table:${tableId}`)
     .emit(
@@ -173,10 +247,7 @@ function emitWaiterRequestStatus(
 // ORDER SOCKET FUNCTIONS
 // ==========================================================
 
-// ----------------------------------------------------------
-// NEW ORDER
-// ----------------------------------------------------------
-
+// New order → Kitchen
 function emitNewOrder(
   restaurantId,
   order
@@ -191,10 +262,7 @@ function emitNewOrder(
     );
 }
 
-// ----------------------------------------------------------
-// ORDER STATUS CHANGE
-// ----------------------------------------------------------
-
+// Order status → Customer + Kitchen
 function emitOrderStatusChange(
   restaurantId,
   order
@@ -218,17 +286,13 @@ function emitOrderStatusChange(
     );
 }
 
-// ----------------------------------------------------------
-// ORDER ITEM STATUS CHANGE
-// ----------------------------------------------------------
-
+// Order item status → Customer
 function emitItemStatusChange(
   restaurantId,
   order
 ) {
   if (!ioInstance) return;
 
-  // Customer
   ioInstance
     .to(`table:${order.table_id}`)
     .emit(
@@ -237,10 +301,7 @@ function emitItemStatusChange(
     );
 }
 
-// ----------------------------------------------------------
-// PAYMENT UPDATE
-// ----------------------------------------------------------
-
+// Payment update → Customer + Admin
 function emitPaymentUpdate(
   restaurantId,
   order
