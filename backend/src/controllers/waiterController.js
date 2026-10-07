@@ -9,9 +9,44 @@ const {
  * Customer calls waiter
  */
 async function callWaiter(req, res) {
-  const { tableId, restaurantId, message } = req.body;
+  const { tableId, message } = req.body;
+
+  if (!tableId) {
+    return res.status(400).json({
+      error: 'Table ID is required',
+    });
+  }
 
   try {
+    // Get table and restaurant from database.
+    // Do not trust restaurantId supplied by the customer.
+    const tableResult = await db.query(
+      `
+      SELECT
+        id,
+        restaurant_id,
+        is_active
+      FROM tables
+      WHERE id = $1
+      LIMIT 1
+      `,
+      [tableId]
+    );
+
+    if (tableResult.rows.length === 0) {
+      return res.status(404).json({
+        error: 'Table not found',
+      });
+    }
+
+    const table = tableResult.rows[0];
+
+    if (!table.is_active) {
+      return res.status(400).json({
+        error: 'This table is currently inactive',
+      });
+    }
+
     const result = await db.query(
       `
       INSERT INTO waiter_requests
@@ -21,8 +56,8 @@ async function callWaiter(req, res) {
       RETURNING *
       `,
       [
-        tableId,
-        restaurantId,
+        table.id,
+        table.restaurant_id,
         message || 'Customer needs assistance',
       ]
     );
@@ -30,10 +65,11 @@ async function callWaiter(req, res) {
     const request = result.rows[0];
 
     // Notify Kitchen immediately
-emitNewWaiterRequest(
-  request.restaurant_id,
-  request
-);
+    emitNewWaiterRequest(
+      request.restaurant_id,
+      request
+    );
+
     res.status(201).json({
       message: 'Waiter has been notified',
       request,
@@ -51,9 +87,23 @@ emitNewWaiterRequest(
 
 /**
  * Get waiter requests for restaurant
+ * Staff only
  */
 async function getWaiterRequests(req, res) {
-  const { restaurantId } = req.params;
+  const requestedRestaurantId =
+    Number(req.params.restaurantId);
+
+  const staffRestaurantId =
+    Number(req.staff.restaurantId);
+
+  if (
+    !Number.isInteger(requestedRestaurantId) ||
+    requestedRestaurantId !== staffRestaurantId
+  ) {
+    return res.status(403).json({
+      error: 'Access denied',
+    });
+  }
 
   try {
     const result = await db.query(
@@ -62,11 +112,12 @@ async function getWaiterRequests(req, res) {
         wr.*,
         t.table_number
       FROM waiter_requests wr
-      JOIN tables t ON t.id = wr.table_id
+      JOIN tables t
+        ON t.id = wr.table_id
       WHERE wr.restaurant_id = $1
       ORDER BY wr.created_at DESC
       `,
-      [restaurantId]
+      [staffRestaurantId]
     );
 
     res.json(result.rows);
@@ -85,7 +136,13 @@ async function getWaiterRequests(req, res) {
  * Get active waiter request for a table
  */
 async function getActiveWaiterRequest(req, res) {
-  const { tableId } = req.params;
+  const tableId = Number(req.params.tableId);
+
+  if (!Number.isInteger(tableId)) {
+    return res.status(400).json({
+      error: 'Invalid table ID',
+    });
+  }
 
   try {
     const result = await db.query(
@@ -119,9 +176,10 @@ async function getActiveWaiterRequest(req, res) {
 
 /**
  * Update waiter request status
+ * Staff only
  */
 async function updateWaiterRequestStatus(req, res) {
-  const { requestId } = req.params;
+  const requestId = Number(req.params.requestId);
   const { status } = req.body;
 
   const allowedStatuses = [
@@ -131,29 +189,44 @@ async function updateWaiterRequestStatus(req, res) {
     'completed',
   ];
 
+  if (!Number.isInteger(requestId)) {
+    return res.status(400).json({
+      error: 'Invalid request ID',
+    });
+  }
+
   if (!allowedStatuses.includes(status)) {
     return res.status(400).json({
       error: 'Invalid waiter request status',
     });
   }
 
+  const staffRestaurantId =
+    Number(req.staff.restaurantId);
+
   try {
     const result = await db.query(
-  `
-  UPDATE waiter_requests
-  SET
-    status = $1::varchar,
-    completed_at =
-      CASE
-        WHEN $1::varchar = 'completed'
-        THEN NOW()
-        ELSE completed_at
-      END
-  WHERE id = $2
-  RETURNING *
-  `,
-  [status, requestId]
-);
+      `
+      UPDATE waiter_requests
+      SET
+        status = $1::varchar,
+        completed_at =
+          CASE
+            WHEN $1::varchar = 'completed'
+            THEN NOW()
+            ELSE completed_at
+          END
+      WHERE id = $2
+        AND restaurant_id = $3
+      RETURNING *
+      `,
+      [
+        status,
+        requestId,
+        staffRestaurantId,
+      ]
+    );
+
     if (result.rows.length === 0) {
       return res.status(404).json({
         error: 'Waiter request not found',
@@ -162,12 +235,13 @@ async function updateWaiterRequestStatus(req, res) {
 
     const request = result.rows[0];
 
-    // Notify Customer + Kitchen immediately
-   emitWaiterRequestStatus(
-  request.restaurant_id,
-  request.table_id,
-  request
-);
+    // Notify Customer + Kitchen + Admin
+    emitWaiterRequestStatus(
+      request.restaurant_id,
+      request.table_id,
+      request
+    );
+
     res.json(request);
 
   } catch (err) {
