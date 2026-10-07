@@ -2,13 +2,7 @@ const db = require('../config/db');
 
 /** Public: customer-facing menu, grouped by category, available items only. */
 async function getPublicMenu(req, res) {
-  const requestedRestaurantId = Number(req.params.restaurantId);
-  const restaurantId = Number(req.staff.restaurantId);
-
-  if (!Number.isInteger(requestedRestaurantId) || requestedRestaurantId !== restaurantId) {
-    return res.status(403).json({ error: 'Access denied' });
-  }
-
+  const { restaurantId } = req.params;
   try {
     const result = await db.query(
       `SELECT mi.*, mc.name AS category_name
@@ -27,7 +21,13 @@ async function getPublicMenu(req, res) {
 
 /** Staff: full menu including unavailable items, for admin editing. */
 async function getFullMenu(req, res) {
-  const { restaurantId } = req.params;
+  const requestedRestaurantId = Number(req.params.restaurantId);
+  const restaurantId = Number(req.staff.restaurantId);
+
+  if (!Number.isInteger(requestedRestaurantId) || requestedRestaurantId !== restaurantId) {
+    return res.status(403).json({ error: 'Access denied' });
+  }
+
   try {
     const result = await db.query(
       `SELECT mi.*, mc.name AS category_name
