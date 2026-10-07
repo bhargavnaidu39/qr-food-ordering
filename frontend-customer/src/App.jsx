@@ -2,7 +2,7 @@ import { Routes, Route } from 'react-router-dom';
 import { CartProvider } from './context/CartContext';
 import MenuPage from './pages/MenuPage';
 import CartPage from './pages/CartPage';
-import BillPage from './pages/BillPage';
+import BillPage from './pages/billpage';
 import OrderStatusPage from './pages/OrderStatusPage';
 
 export default function App() {
