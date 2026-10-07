@@ -15,7 +15,8 @@ const SOCKET_URL =
 
 export function useOrderStatus(
   tableId,
-  orderId
+  orderId,
+  sessionToken
 ) {
 
   const [orderStatus, setOrderStatus] =
@@ -36,7 +37,7 @@ export function useOrderStatus(
 
   useEffect(() => {
 
-    if (!tableId || !orderId) {
+    if (!tableId || !orderId || !sessionToken) {
       return;
     }
 
@@ -53,7 +54,7 @@ export function useOrderStatus(
       try {
 
         const { data } =
-          await getOrder(orderId);
+          await getOrder(orderId, sessionToken);
 
 
         if (cancelled) return;
@@ -203,7 +204,7 @@ export function useOrderStatus(
 
     };
 
-  }, [tableId, orderId]);
+  }, [tableId, orderId, sessionToken]);
 
 
   return {
