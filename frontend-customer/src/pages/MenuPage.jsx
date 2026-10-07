@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import { socket } from '../socket';
-import { callWaiter } from '../services/api';
+import {
+  callWaiter,
+  getActiveWaiterRequest,
+} from '../services/api';
 import { useParams, useNavigate } from 'react-router-dom';
 import { resolveTable, getPublicMenu } from '../api';
 import { useCart } from '../context/CartContext';
@@ -272,12 +275,11 @@ export default function MenuPage() {
       setWaiterCalling(true);
       setWaiterMessage('');
 
-      const result = await callWaiter({
-        tableId: table.id,
-        restaurantId: table.restaurant_id,
-        message: 'Customer needs assistance',
-      });
-
+const result = await callWaiter({
+  tableId: table.id,
+  sessionToken: table.sessionToken,
+  message: 'Customer needs assistance',
+});
       console.log(
         'Waiter request created:',
         result
