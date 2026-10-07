@@ -10,7 +10,7 @@ import { getOrder } from '../api';
 
 const SOCKET_URL =
   import.meta.env.VITE_SOCKET_URL ||
-  'http://localhost:5000';
+  'https://qr-food-backend-d54u.onrender.com';
 
 
 export function useOrderStatus(
