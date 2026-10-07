@@ -90,8 +90,8 @@ CREATE TABLE orders (
   id             SERIAL PRIMARY KEY,
   restaurant_id  INTEGER REFERENCES restaurants(id) ON DELETE CASCADE,
   table_id       INTEGER REFERENCES tables(id),
-  session_id INTEGER REFERENCES table_sessions(id)
-  status         order_status NOT NULL DEFAULT 'placed',
+  session_id INTEGER REFERENCES table_sessions(id),
+status order_status NOT NULL DEFAULT 'placed',
   total_amount   NUMERIC(10,2) NOT NULL DEFAULT 0,
   special_notes  TEXT,
   created_at     TIMESTAMP DEFAULT NOW(),
