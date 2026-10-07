@@ -339,7 +339,12 @@ async function placeOrder(req, res) {
  * Get all active orders for a kitchen dashboard.
  */
 async function getActiveOrders(req, res) {
-  const { restaurantId } = req.params;
+  const requestedRestaurantId = Number(req.params.restaurantId);
+  const restaurantId = Number(req.staff.restaurantId);
+
+  if (!Number.isInteger(requestedRestaurantId) || requestedRestaurantId !== restaurantId) {
+    return res.status(403).json({ error: 'Access denied' });
+  }
 
   try {
     const ordersResult = await db.query(
@@ -408,35 +413,35 @@ async function getActiveOrders(req, res) {
  * Get order by ID.
  */
 async function getOrderById(req, res) {
-  const { orderId } = req.params;
+  const orderId = Number(req.params.orderId);
+  const { sessionToken } = req.query;
+
+  if (!Number.isInteger(orderId) || !sessionToken) {
+    return res.status(400).json({ error: 'orderId and sessionToken are required' });
+  }
 
   try {
     const result = await db.query(
       `
-      SELECT *
-      FROM orders
-      WHERE id = $1
+      SELECT o.*
+      FROM orders o
+      JOIN table_sessions ts ON ts.id = o.session_id
+      WHERE o.id = $1
+        AND ts.session_token = $2
+        AND ts.status IN ('active', 'closed')
+      LIMIT 1
       `,
-      [orderId]
+      [orderId, sessionToken]
     );
 
     if (result.rows.length === 0) {
-      return res.status(404).json({
-        error: 'Order not found',
-      });
+      return res.status(404).json({ error: 'Order not found' });
     }
 
     res.json(result.rows[0]);
-
   } catch (err) {
-    console.error(
-      'getOrderById error:',
-      err
-    );
-
-    res.status(500).json({
-      error: 'Failed to fetch order',
-    });
+    console.error('getOrderById error:', err);
+    res.status(500).json({ error: 'Failed to fetch order' });
   }
 }
 
@@ -444,7 +449,12 @@ async function getOrderById(req, res) {
  * Get order bill.
  */
 async function getOrderBill(req, res) {
-  const { orderId } = req.params;
+  const orderId = Number(req.params.orderId);
+  const { sessionToken } = req.query;
+
+  if (!Number.isInteger(orderId) || !sessionToken) {
+    return res.status(400).json({ error: 'orderId and sessionToken are required' });
+  }
 
   try {
     // -------------------------------------------------------
@@ -467,9 +477,13 @@ async function getOrderBill(req, res) {
         ON o.table_id = t.id
       JOIN restaurants r
         ON o.restaurant_id = r.id
+      JOIN table_sessions ts
+        ON ts.id = o.session_id
+      
+        ON o.restaurant_id = r.id
       WHERE o.id = $1
       `,
-      [orderId]
+      [orderId, sessionToken]
     );
 
     if (orderResult.rows.length === 0) {
@@ -804,17 +818,51 @@ async function updateOrderItemStatus(req, res) {
   }
 
   try {
+    const existingItem = await db.query(
+      `
+      SELECT oi.item_status, o.restaurant_id, o.table_id
+      FROM order_items oi
+      JOIN orders o ON o.id = oi.order_id
+      WHERE oi.id = $1
+      LIMIT 1
+      `,
+      [orderItemId]
+    );
+
+    if (existingItem.rows.length === 0) {
+      return res.status(404).json({ error: 'Order item not found' });
+    }
+
+    const current = existingItem.rows[0];
+    const restaurantId = Number(req.staff.restaurantId);
+
+    if (Number(current.restaurant_id) !== restaurantId) {
+      return res.status(403).json({ error: 'Access denied' });
+    }
+
+    const allowedTransitions = {
+      pending: ['preparing', 'cancelled'],
+      preparing: ['ready', 'cancelled'],
+      ready: ['served'],
+      served: [],
+      cancelled: [],
+    };
+
+    if (!allowedTransitions[current.item_status]?.includes(itemStatus)) {
+      return res.status(409).json({
+        error: `Cannot change item status from ${current.item_status} to ${itemStatus}`,
+      });
+    }
+
     const result = await db.query(
       `
       UPDATE order_items
       SET item_status = $1
       WHERE id = $2
+        AND item_status = $3
       RETURNING *
       `,
-      [
-        itemStatus,
-        orderItemId,
-      ]
+      [itemStatus, orderItemId, current.item_status]
     );
 
     if (result.rows.length === 0) {
