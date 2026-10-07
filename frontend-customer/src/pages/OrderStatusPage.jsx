@@ -47,29 +47,30 @@ const STATUS_ORDER = {
   served: 4,
 };
 
+const normalizeStatus = (status) => {
+  if (!status) {
+    return 'placed';
+  }
+
+  return String(status).toLowerCase();
+};
+
 export default function OrderStatusPage() {
-  const {
-    token,
-  } = useParams();
+  const { token } = useParams();
+  const navigate = useNavigate();
 
-  const navigate =
-    useNavigate();
+  const [order, setOrder] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [cancelling, setCancelling] = useState(false);
 
-  const savedOrder =
-    JSON.parse(
-      localStorage.getItem(
-        'activeOrder'
-      ) || 'null'
-    );
+  const savedOrder = JSON.parse(
+    localStorage.getItem('activeOrder') || 'null'
+  );
 
-  const orderId =
-    savedOrder?.orderId;
-
-  const tableId =
-    savedOrder?.tableId;
-
-  const sessionToken =
-    savedOrder?.sessionToken;
+  const orderId = savedOrder?.orderId;
+  const tableId = savedOrder?.tableId;
+  const sessionToken = savedOrder?.sessionToken;
 
   const {
     orderStatus,
@@ -80,62 +81,51 @@ export default function OrderStatusPage() {
     sessionToken,
   });
 
-  const [order, setOrder] =
-    useState(null);
-
-  const [loading, setLoading] =
-    useState(true);
-
-  const [cancelling, setCancelling] =
-    useState(false);
-
-  const [error, setError] =
-    useState('');
-
-  // ---------------------------------------------------------
-  // LOAD ORDER
-  // ---------------------------------------------------------
-
   useEffect(() => {
-    if (
-      !orderId ||
-      !sessionToken
-    ) {
+    if (!orderId || !sessionToken) {
+      setError('Order information is missing.');
       setLoading(false);
-
-      setError(
-        'Your order session could not be found. Please scan the table QR code again.'
-      );
-
       return;
     }
 
     let cancelled = false;
 
-    async function loadOrder() {
+    const loadOrder = async () => {
       try {
         setLoading(true);
         setError('');
 
-        const {
-          data,
-        } = await getOrder(
+        const response = await getOrder(
           orderId,
           sessionToken
         );
 
-        if (!cancelled) {
-          setOrder(data);
+        if (cancelled) {
+          return;
+        }
+
+        const data = response?.data || response;
+
+        setOrder(data);
+
+        if (data?.status) {
+          localStorage.setItem(
+            'activeOrder',
+            JSON.stringify({
+              ...savedOrder,
+              status: data.status,
+            })
+          );
         }
       } catch (err) {
-        console.error(
-          'Failed to load order:',
-          err
-        );
-
         if (!cancelled) {
+          console.error(
+            'Failed to load order:',
+            err
+          );
+
           setError(
-            err.response?.data?.error ||
+            err?.response?.data?.error ||
               'Unable to load your order.'
           );
         }
@@ -144,138 +134,141 @@ export default function OrderStatusPage() {
           setLoading(false);
         }
       }
-    }
+    };
 
     loadOrder();
 
     return () => {
       cancelled = true;
     };
-  }, [
-    orderId,
-    sessionToken,
-  ]);
-
-  // ---------------------------------------------------------
-  // SYNC SOCKET ORDER STATUS
-  // ---------------------------------------------------------
+  }, [orderId, sessionToken]);
 
   useEffect(() => {
     if (!orderStatus) {
       return;
     }
 
-    setOrder((current) => {
-      if (!current) {
-        return current;
+    setOrder((previous) => {
+      if (!previous) {
+        return previous;
       }
 
       return {
-        ...current,
+        ...previous,
         status: orderStatus,
       };
     });
-  }, [orderStatus]);
 
-  // ---------------------------------------------------------
-  // SERVED -> BILL
-  // ---------------------------------------------------------
+    const currentSavedOrder = JSON.parse(
+      localStorage.getItem('activeOrder') || 'null'
+    );
 
-  useEffect(() => {
-    if (
-      orderStatus !== 'served' ||
-      !orderId ||
-      !tableId ||
-      !sessionToken
-    ) {
+    if (currentSavedOrder) {
+      localStorage.setItem(
+        'activeOrder',
+        JSON.stringify({
+          ...currentSavedOrder,
+          status: orderStatus,
+        })
+      );
+    }
+
+    if (orderStatus === 'served' && token) {
+      navigate(`/order/${token}/bill`);
+    }
+  }, [orderStatus, token, navigate]);
+
+  const handleCancelOrder = async () => {
+    if (!orderId || !sessionToken || cancelling) {
       return;
     }
 
-    const timer =
-      setTimeout(() => {
-        navigate(
-          `/order/${token}/bill`,
-          {
-            replace: true,
-            state: {
-              orderId,
-              tableId,
-              sessionToken,
-            },
-          }
-        );
-      }, 800);
+    const currentStatus = normalizeStatus(
+      order?.status || orderStatus
+    );
 
-    return () => {
-      clearTimeout(timer);
-    };
-  }, [
-    orderStatus,
-    orderId,
-    tableId,
-    sessionToken,
-    token,
-    navigate,
-  ]);
-
-  // ---------------------------------------------------------
-  // CANCEL ORDER
-  // ---------------------------------------------------------
-
-  async function handleCancel() {
     if (
-      !orderId ||
-      !sessionToken ||
-      cancelling
+      currentStatus !== 'placed' &&
+      currentStatus !== 'pending'
     ) {
       return;
     }
 
     try {
       setCancelling(true);
+      setError('');
 
-      await cancelOrder(
+      const response = await cancelOrder(
         orderId,
         sessionToken
       );
 
-      setOrder((current) =>
-        current
-          ? {
-              ...current,
-              status:
-                'cancelled',
-            }
-          : current
+      const data = response?.data || response;
+
+      setOrder((previous) => ({
+        ...previous,
+        ...(data || {}),
+        status: 'cancelled',
+      }));
+
+      const currentSavedOrder = JSON.parse(
+        localStorage.getItem('activeOrder') || 'null'
       );
+
+      if (currentSavedOrder) {
+        localStorage.setItem(
+          'activeOrder',
+          JSON.stringify({
+            ...currentSavedOrder,
+            status: 'cancelled',
+          })
+        );
+      }
     } catch (err) {
       console.error(
-        'Cancel order error:',
+        'Failed to cancel order:',
         err
       );
 
-      alert(
-        err.response?.data?.error ||
+      setError(
+        err?.response?.data?.error ||
           'Unable to cancel the order.'
       );
     } finally {
       setCancelling(false);
     }
-  }
+  };
 
-  // ---------------------------------------------------------
-  // LOADING
-  // ---------------------------------------------------------
+  const currentStatus = normalizeStatus(
+    order?.status || orderStatus
+  );
+
+  const currentStep =
+    STATUS_ORDER[currentStatus] ?? 0;
+
+  const isCancelled =
+    currentStatus === 'cancelled';
+
+  const canCancel =
+    currentStatus === 'placed' ||
+    currentStatus === 'pending';
+
+  const items =
+    Array.isArray(order?.items)
+      ? order.items
+      : Array.isArray(order?.order_items)
+        ? order.order_items
+        : [];
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center p-6">
+      <div className="min-h-screen bg-gray-50 flex items-center justify-center px-4">
         <div className="text-center">
           <div className="text-4xl mb-3">
             🍽️
           </div>
 
-          <p className="text-gray-500">
+          <p className="text-gray-600">
             Loading your order...
           </p>
         </div>
@@ -283,218 +276,217 @@ export default function OrderStatusPage() {
     );
   }
 
-  // ---------------------------------------------------------
-  // ERROR
-  // ---------------------------------------------------------
-
-  if (error || !order) {
+  if (error && !order) {
     return (
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center p-6">
+      <div className="min-h-screen bg-gray-50 flex items-center justify-center px-4">
         <div className="w-full max-w-md bg-white rounded-2xl shadow-sm p-6 text-center">
-          <div className="text-5xl mb-4">
+          <div className="text-4xl mb-3">
             ⚠️
           </div>
 
-          <h1 className="text-xl font-bold text-gray-900">
-            Order unavailable
+          <h1 className="text-xl font-semibold text-gray-900">
+            Unable to load order
           </h1>
 
-          <p className="mt-2 text-gray-500">
-            {error ||
-              'Unable to find your order.'}
+          <p className="text-gray-600 mt-2">
+            {error}
           </p>
 
           <button
             type="button"
             onClick={() =>
-              navigate(
-                `/order/${token}`
-              )
+              window.location.reload()
             }
-            className="mt-6 w-full bg-black text-white py-3 rounded-xl font-semibold"
+            className="mt-5 px-5 py-2.5 rounded-xl bg-black text-white font-medium"
           >
-            Back to Menu
+            Try Again
           </button>
         </div>
       </div>
     );
   }
 
-  const currentStatus =
-    orderStatus ||
-    order.status;
-
-  const currentIndex =
-    STATUS_ORDER[
-      currentStatus
-    ] ?? 0;
-
-  const isCancelled =
-    currentStatus ===
-    'cancelled';
-
   return (
-    <div className="min-h-screen bg-gray-50">
-      <div className="max-w-xl mx-auto p-5">
+    <div className="min-h-screen bg-gray-50 px-4 py-6">
+      <div className="max-w-3xl mx-auto">
+        {/* Header */}
+        <div className="bg-white rounded-2xl shadow-sm p-5 mb-5">
+          <div className="flex items-center justify-between gap-4">
+            <div>
+              <p className="text-sm text-gray-500">
+                Order
+              </p>
 
-        <div className="text-center mb-8">
-          <p className="text-sm text-gray-500">
-            Order #{order.id}
-          </p>
+              <h1 className="text-2xl font-bold text-gray-900">
+                #{order?.id || orderId}
+              </h1>
+            </div>
 
-          <h1 className="text-2xl font-bold mt-1">
-            Order Status
-          </h1>
+            <div className="text-right">
+              <p className="text-sm text-gray-500">
+                Status
+              </p>
 
-          <p className="text-gray-500 mt-2">
-            {isCancelled
-              ? 'Your order was cancelled.'
-              : 'We are preparing your order.'}
-          </p>
+              <p className="font-semibold capitalize text-gray-900">
+                {currentStatus}
+              </p>
+            </div>
+          </div>
         </div>
 
+        {/* Error */}
+        {error && (
+          <div className="bg-red-50 border border-red-200 text-red-700 rounded-xl p-4 mb-5">
+            {error}
+          </div>
+        )}
+
+        {/* Cancelled */}
         {isCancelled ? (
-          <div className="bg-red-50 border border-red-200 rounded-2xl p-6 text-center">
-            <div className="text-4xl">
+          <div className="bg-white rounded-2xl shadow-sm p-6 text-center mb-5">
+            <div className="text-5xl mb-3">
               ❌
             </div>
 
-            <h2 className="mt-3 font-bold text-red-700">
+            <h2 className="text-xl font-bold text-gray-900">
               Order Cancelled
             </h2>
 
-            <p className="mt-2 text-sm text-red-600">
-              This order is no longer active.
+            <p className="text-gray-600 mt-2">
+              Your order has been cancelled.
             </p>
           </div>
         ) : (
-          <div className="bg-white rounded-2xl shadow-sm p-6">
-            <div className="space-y-6">
-              {STATUS_STEPS.map(
-                (step, index) => {
-                  const completed =
-                    index <=
-                    currentIndex;
+          <>
+            {/* Status Progress */}
+            <div className="bg-white rounded-2xl shadow-sm p-5 mb-5">
+              <h2 className="text-lg font-bold text-gray-900 mb-6">
+                Order Status
+              </h2>
 
-                  const active =
-                    index ===
-                    currentIndex;
+              <div className="space-y-5">
+                {STATUS_STEPS.map(
+                  (step, index) => {
+                    const completed =
+                      index <= currentStep;
 
-                  return (
-                    <div
-                      key={step.key}
-                      className="flex items-center gap-4"
-                    >
+                    return (
                       <div
-                        className={`
-                          w-12 h-12 rounded-full
-                          flex items-center justify-center
-                          text-xl shrink-0
-                          ${
+                        key={step.key}
+                        className="flex items-center gap-4"
+                      >
+                        <div
+                          className={`w-11 h-11 rounded-full flex items-center justify-center text-lg ${
                             completed
                               ? 'bg-green-100'
                               : 'bg-gray-100'
-                          }
-                        `}
-                      >
-                        {step.icon}
-                      </div>
-
-                      <div>
-                        <p
-                          className={`
-                            font-semibold
-                            ${
-                              active
-                                ? 'text-gray-900'
-                                : completed
-                                ? 'text-green-700'
-                                : 'text-gray-400'
-                            }
-                          `}
+                          }`}
                         >
-                          {step.label}
-                        </p>
+                          {step.icon}
+                        </div>
 
-                        {active && (
-                          <p className="text-sm text-gray-500 mt-1">
-                            Current status
+                        <div>
+                          <p
+                            className={`font-semibold ${
+                              completed
+                                ? 'text-gray-900'
+                                : 'text-gray-400'
+                            }`}
+                          >
+                            {step.label}
                           </p>
-                        )}
+
+                          {completed &&
+                            index ===
+                              currentStep && (
+                              <p className="text-sm text-gray-500">
+                                Current status
+                              </p>
+                            )}
+                        </div>
                       </div>
-                    </div>
-                  );
-                }
-              )}
-            </div>
-          </div>
-        )}
-
-        {itemStatuses &&
-          Object.keys(itemStatuses)
-            .length > 0 && (
-            <div className="mt-5 bg-white rounded-2xl shadow-sm p-5">
-              <h2 className="font-bold mb-4">
-                Item Status
-              </h2>
-
-              <div className="space-y-3">
-                {Object.entries(
-                  itemStatuses
-                ).map(
-                  ([
-                    itemId,
-                    status,
-                  ]) => (
-                    <div
-                      key={itemId}
-                      className="flex justify-between items-center border-b last:border-b-0 py-2"
-                    >
-                      <span className="text-sm text-gray-600">
-                        Item #{itemId}
-                      </span>
-
-                      <span className="text-sm font-semibold capitalize">
-                        {String(
-                          status
-                        ).replace(
-                          /_/g,
-                          ' '
-                        )}
-                      </span>
-                    </div>
-                  )
+                    );
+                  }
                 )}
               </div>
             </div>
-          )}
 
-        {currentStatus ===
-          'placed' && (
-          <button
-            type="button"
-            onClick={handleCancel}
-            disabled={cancelling}
-            className="mt-6 w-full border border-red-200 text-red-600 bg-white py-3 rounded-xl font-semibold disabled:opacity-50"
-          >
-            {cancelling
-              ? 'Cancelling...'
-              : 'Cancel Order'}
-          </button>
+            {/* Order Items */}
+            {items.length > 0 && (
+              <div className="bg-white rounded-2xl shadow-sm p-5 mb-5">
+                <h2 className="text-lg font-bold text-gray-900 mb-4">
+                  Your Items
+                </h2>
+
+                <div className="space-y-3">
+                  {items.map((item) => {
+                    const itemId =
+                      item.id ||
+                      item.order_item_id;
+
+                    const status =
+                      itemStatuses[itemId] ||
+                      item.status ||
+                      'pending';
+
+                    return (
+                      <div
+                        key={itemId}
+                        className="flex items-center justify-between gap-4 border-b border-gray-100 pb-3 last:border-0 last:pb-0"
+                      >
+                        <div>
+                          <p className="font-medium text-gray-900">
+                            {item.name ||
+                              item.item_name ||
+                              'Item'}
+                          </p>
+
+                          <p className="text-sm text-gray-500">
+                            Qty:{' '}
+                            {item.quantity || 1}
+                          </p>
+                        </div>
+
+                        <span className="text-sm font-medium capitalize text-gray-600">
+                          {status}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* Cancel */}
+            {canCancel && (
+              <div className="bg-white rounded-2xl shadow-sm p-5 mb-5">
+                <button
+                  type="button"
+                  onClick={handleCancelOrder}
+                  disabled={cancelling}
+                  className="w-full py-3 rounded-xl border border-red-200 text-red-600 font-semibold hover:bg-red-50 disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  {cancelling
+                    ? 'Cancelling...'
+                    : 'Cancel Order'}
+                </button>
+              </div>
+            )}
+          </>
         )}
 
-        <button
-          type="button"
-          onClick={() =>
-            navigate(
-              `/order/${token}`
-            )
-          }
-          className="mt-3 w-full border bg-white py-3 rounded-xl font-semibold"
-        >
-          Back to Menu
-        </button>
-
+        {/* Bill */}
+        {currentStatus === 'served' && (
+          <button
+            type="button"
+            onClick={() =>
+              navigate(`/order/${token}/bill`)
+            }
+            className="w-full py-3.5 rounded-xl bg-black text-white font-semibold"
+          >
+            View Bill
+          </button>
+        )}
       </div>
     </div>
   );
