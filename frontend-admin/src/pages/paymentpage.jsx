@@ -1,6 +1,6 @@
 // frontend-admin/src/pages/PaymentsPage.jsx
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { io } from 'socket.io-client';
 
 import { useAuth } from '../context/AuthContext';
@@ -27,7 +27,7 @@ export default function PaymentsPage() {
   // LOAD PENDING PAYMENTS
   // ==========================================================
 
-  async function loadPayments() {
+  const loadPayments = useCallback(async () => {
     if (!staff?.restaurantId) {
       setOrders([]);
       setLoading(false);
@@ -59,7 +59,7 @@ export default function PaymentsPage() {
     } finally {
       setLoading(false);
     }
-  }
+  }, [staff?.restaurantId]);
 
   // ==========================================================
   // INITIAL LOAD + REAL-TIME PAYMENT UPDATES
@@ -112,12 +112,7 @@ export default function PaymentsPage() {
               String(updatedOrder.id)
           )
         );
-
-        return;
       }
-
-      // Refresh if the payment status changes
-      loadPayments();
     };
 
     const handleSocketError = (socketError) => {
@@ -160,14 +155,17 @@ export default function PaymentsPage() {
 
       socket.disconnect();
     };
-  }, [staff?.restaurantId]);
+  }, [
+    staff?.restaurantId,
+    loadPayments,
+  ]);
 
   // ==========================================================
   // MARK PAYMENT AS PAID
   // ==========================================================
 
   async function handlePayment(orderId) {
-    if (processingId) {
+    if (processingId !== null) {
       return;
     }
 
@@ -206,7 +204,7 @@ export default function PaymentsPage() {
   }
 
   // ==========================================================
-  // RENDER
+  // UI
   // ==========================================================
 
   return (
@@ -263,7 +261,7 @@ export default function PaymentsPage() {
             </p>
           </div>
         ) : (
-          /* TABLE */
+          /* PAYMENT TABLE */
 
           <div className="overflow-x-auto">
             <table className="w-full min-w-[700px]">
@@ -335,7 +333,7 @@ export default function PaymentsPage() {
                           }
                           disabled={
                             processingId !==
-                              null
+                            null
                           }
                           className="bg-green-600 text-white px-4 py-2 rounded-xl font-semibold hover:bg-green-700 transition disabled:opacity-50 disabled:cursor-not-allowed"
                         >
