@@ -2,7 +2,13 @@ const db = require('../config/db');
 
 /** Public: customer-facing menu, grouped by category, available items only. */
 async function getPublicMenu(req, res) {
-  const { restaurantId } = req.params;
+  const requestedRestaurantId = Number(req.params.restaurantId);
+  const restaurantId = Number(req.staff.restaurantId);
+
+  if (!Number.isInteger(requestedRestaurantId) || requestedRestaurantId !== restaurantId) {
+    return res.status(403).json({ error: 'Access denied' });
+  }
+
   try {
     const result = await db.query(
       `SELECT mi.*, mc.name AS category_name
@@ -39,7 +45,8 @@ async function getFullMenu(req, res) {
 }
 
 async function createMenuItem(req, res) {
-  const { restaurantId, categoryId, name, description, price, imageUrl, avgPrepMinutes, station } = req.body;
+  const { categoryId, name, description, price, imageUrl, avgPrepMinutes, station } = req.body;
+  const restaurantId = Number(req.staff.restaurantId);
   try {
     const result = await db.query(
       `INSERT INTO menu_items
@@ -59,8 +66,8 @@ async function toggleAvailability(req, res) {
   const { itemId } = req.params;
   try {
     const result = await db.query(
-      `UPDATE menu_items SET is_available = NOT is_available WHERE id = $1 RETURNING *`,
-      [itemId]
+      `UPDATE menu_items SET is_available = NOT is_available WHERE id = $1 AND restaurant_id = $2 RETURNING *`,
+      [itemId, Number(req.staff.restaurantId)]
     );
     if (result.rows.length === 0) return res.status(404).json({ error: 'Item not found' });
     res.json(result.rows[0]);
@@ -88,8 +95,8 @@ async function updateMenuItem(req, res) {
     const existing = await db.query(
       `SELECT id
        FROM menu_items
-       WHERE id = $1`,
-      [itemId]
+       WHERE id = $1 AND restaurant_id = $2`,
+      [itemId, Number(req.staff.restaurantId)]
     );
 
     if (existing.rows.length === 0) {
@@ -108,7 +115,7 @@ async function updateMenuItem(req, res) {
          image_url = $5,
          avg_prep_minutes = $6,
          station = $7
-       WHERE id = $8
+       WHERE id = $8 AND restaurant_id = $9
        RETURNING *`,
       [
         categoryId || null,
@@ -119,6 +126,7 @@ async function updateMenuItem(req, res) {
         avgPrepMinutes || 10,
         station || null,
         itemId,
+        Number(req.staff.restaurantId),
       ]
     );
 
@@ -170,9 +178,9 @@ async function deleteMenuItem(req, res) {
 
     const result = await db.query(
       `DELETE FROM menu_items
-       WHERE id = $1
+       WHERE id = $1 AND restaurant_id = $2
        RETURNING *`,
-      [itemId]
+      [itemId, Number(req.staff.restaurantId)]
     );
 
     res.json({
