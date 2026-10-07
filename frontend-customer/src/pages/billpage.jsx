@@ -118,7 +118,7 @@ export default function BillPage() {
 
       socket.emit(
         'join:table',
-        tableId
+        { tableId, sessionToken }
       );
 
     });
