@@ -168,10 +168,10 @@ export default function MenuPage() {
   // SOCKET.IO
   // ==========================================================
 
-}, [
-  table?.id,
-  table?.sessionToken,
-]);
+  useEffect(() => {
+    if (!table?.id || !table?.sessionToken) {
+      return;
+    }
 
     // --------------------------------------------------------
     // JOIN CUSTOMER TABLE ROOM
@@ -242,10 +242,10 @@ export default function MenuPage() {
         handleWaiterStatus
       );
     };
-}, [
-  table?.id,
-  table?.sessionToken,
-]);
+  }, [
+    table?.id,
+    table?.sessionToken,
+  ]);
 
   // ==========================================================
   // CALL WAITER
