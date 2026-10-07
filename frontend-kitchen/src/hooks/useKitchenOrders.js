@@ -3,15 +3,13 @@ import { io } from 'socket.io-client';
 import { getActiveOrders } from '../api';
 
 const SOCKET_URL =
-  import.meta.env.VITE_SOCKET_URL || 'http://localhost:5000';
+  import.meta.env.VITE_SOCKET_URL ||
+  'https://qr-food-backend-d54u.onrender.com';
 
-/*
- * Play a short notification sound for a new order.
- *
- * Web browsers may block audio until the user interacts
- * with the page. We therefore unlock the AudioContext
- * when the kitchen staff clicks/touches the page.
- */
+// --------------------------------------------------
+// Notification sound
+// --------------------------------------------------
+
 function createNotificationSound() {
   let audioContext = null;
 
@@ -40,27 +38,10 @@ function createNotificationSound() {
     }
   }
 
-  function playSound() {
-    const ctx = getAudioContext();
-
-    if (!ctx) return;
-
-    if (ctx.state === 'suspended') {
-      ctx.resume().then(() => {
-        playBeep(ctx);
-      }).catch(() => {});
-      return;
-    }
-
-    playBeep(ctx);
-  }
-
   function playBeep(ctx) {
     const now = ctx.currentTime;
 
-    /*
-     * First beep
-     */
+    // First beep
     const oscillator1 = ctx.createOscillator();
     const gain1 = ctx.createGain();
 
@@ -68,8 +49,14 @@ function createNotificationSound() {
     oscillator1.frequency.setValueAtTime(880, now);
 
     gain1.gain.setValueAtTime(0.0001, now);
-    gain1.gain.exponentialRampToValueAtTime(0.25, now + 0.02);
-    gain1.gain.exponentialRampToValueAtTime(0.0001, now + 0.25);
+    gain1.gain.exponentialRampToValueAtTime(
+      0.25,
+      now + 0.02
+    );
+    gain1.gain.exponentialRampToValueAtTime(
+      0.0001,
+      now + 0.25
+    );
 
     oscillator1.connect(gain1);
     gain1.connect(ctx.destination);
@@ -77,17 +64,20 @@ function createNotificationSound() {
     oscillator1.start(now);
     oscillator1.stop(now + 0.25);
 
-
-    /*
-     * Second beep
-     */
+    // Second beep
     const oscillator2 = ctx.createOscillator();
     const gain2 = ctx.createGain();
 
     oscillator2.type = 'sine';
-    oscillator2.frequency.setValueAtTime(1175, now + 0.18);
+    oscillator2.frequency.setValueAtTime(
+      1175,
+      now + 0.18
+    );
 
-    gain2.gain.setValueAtTime(0.0001, now + 0.18);
+    gain2.gain.setValueAtTime(
+      0.0001,
+      now + 0.18
+    );
     gain2.gain.exponentialRampToValueAtTime(
       0.25,
       now + 0.20
@@ -104,232 +94,302 @@ function createNotificationSound() {
     oscillator2.stop(now + 0.45);
   }
 
+  function playSound() {
+    const ctx = getAudioContext();
+
+    if (!ctx) return;
+
+    if (ctx.state === 'suspended') {
+      ctx
+        .resume()
+        .then(() => {
+          playBeep(ctx);
+        })
+        .catch(() => {});
+
+      return;
+    }
+
+    playBeep(ctx);
+  }
+
   return {
-    playSound,
     unlockAudio,
+    playSound,
   };
 }
 
+// --------------------------------------------------
+// Kitchen orders hook
+// --------------------------------------------------
 
-/**
- * Loads active orders on mount via REST.
- *
- * Then keeps the kitchen board live using Socket.io.
- *
- * When a NEW customer order arrives:
- *
- *     order:new
- *          ↓
- *     notification sound
- *          ↓
- *     order added to kitchen
- */
 export function useKitchenOrders(restaurantId) {
   const [orders, setOrders] = useState([]);
   const [connected, setConnected] = useState(false);
 
-  const socketRef = useRef(null);
   const soundRef = useRef(null);
 
   useEffect(() => {
-    if (!restaurantId) return;
+    if (!restaurantId) {
+      return;
+    }
 
     let cancelled = false;
 
-    /*
-     * Create notification sound once.
-     */
+    // --------------------------------------------------
+    // Initialize notification sound
+    // --------------------------------------------------
+
     soundRef.current = createNotificationSound();
 
-    /*
-     * Unlock browser audio after kitchen staff
-     * interacts with the page.
-     */
     const unlockAudio = () => {
       soundRef.current?.unlockAudio();
     };
 
-    document.addEventListener('click', unlockAudio);
-    document.addEventListener('touchstart', unlockAudio);
+    document.addEventListener(
+      'click',
+      unlockAudio
+    );
 
-    /*
-     * Load existing active orders.
-     *
-     * This makes sure refreshing the kitchen screen
-     * doesn't remove currently active orders.
-     */
+    document.addEventListener(
+      'touchstart',
+      unlockAudio
+    );
+
+    // --------------------------------------------------
+    // Load existing active orders
+    // --------------------------------------------------
+
     getActiveOrders(restaurantId)
       .then(({ data }) => {
         if (!cancelled) {
-          setOrders(data);
+          setOrders(
+            Array.isArray(data) ? data : []
+          );
         }
       })
-      .catch((err) => {
+      .catch((error) => {
         console.error(
           'Failed to load active kitchen orders:',
-          err
+          error
         );
       });
 
+    // --------------------------------------------------
+    // Get authenticated staff token
+    // --------------------------------------------------
 
-    /*
-     * Connect Socket.io
-     */
-    const socket = io(SOCKET_URL);
+    const staffToken =
+      localStorage.getItem('staffToken');
 
-    socketRef.current = socket;
+    if (!staffToken) {
+      console.error(
+        'Kitchen authentication token not found.'
+      );
 
+      return () => {
+        document.removeEventListener(
+          'click',
+          unlockAudio
+        );
 
-    /*
-     * Join this restaurant's kitchen room.
-     */
-    const staffToken = localStorage.getItem('staffToken');
-    socket.on('connect', () => {
-      socket.emit('join:kitchen', {
-        restaurantId,
-        token: staffToken,
-      });
+        document.removeEventListener(
+          'touchstart',
+          unlockAudio
+        );
+
+        soundRef.current = null;
+      };
+    }
+
+    // --------------------------------------------------
+    // Socket.io connection
+    // --------------------------------------------------
+
+    const socket = io(SOCKET_URL, {
+      transports: ['websocket', 'polling'],
     });
 
+    // --------------------------------------------------
+    // Socket connected
+    // --------------------------------------------------
 
-    /*
-     * Socket connected
-     */
-    socket.on('connect', () => {
+    const handleConnect = () => {
       setConnected(true);
 
       console.log(
         'Kitchen Socket connected:',
         socket.id
       );
-    });
 
+      socket.emit('join:kitchen', {
+        restaurantId,
+        token: staffToken,
+      });
+    };
 
-    /*
-     * Socket disconnected
-     */
-    socket.on('disconnect', () => {
+    // --------------------------------------------------
+    // Socket disconnected
+    // --------------------------------------------------
+
+    const handleDisconnect = () => {
       setConnected(false);
 
-      console.log('Kitchen Socket disconnected');
-    });
-
-
-    /*
-     * =====================================================
-     * NEW ORDER
-     * =====================================================
-     *
-     * Customer places order
-     *
-     * Backend emits:
-     *
-     *     order:new
-     *
-     * Kitchen receives it here.
-     */
-    socket.on('order:new', (order) => {
-
       console.log(
-        '🔔 New order received:',
+        'Kitchen Socket disconnected'
+      );
+    };
+
+    // --------------------------------------------------
+    // Socket connection error
+    // --------------------------------------------------
+
+    const handleConnectError = (error) => {
+      setConnected(false);
+
+      console.error(
+        'Kitchen Socket connection error:',
+        error.message
+      );
+    };
+
+    // --------------------------------------------------
+    // New order
+    // --------------------------------------------------
+
+    const handleNewOrder = (order) => {
+      console.log(
+        'New order received:',
         order
       );
 
-
-      /*
-       * Play notification sound
-       */
+      // Play notification
       soundRef.current?.playSound();
 
-
-      /*
-       * Add order to kitchen display.
-       *
-       * Prevent duplicates in case the same event
-       * is accidentally received twice.
-       */
-      setOrders((prev) => {
-
-        const alreadyExists = prev.some(
-          (existingOrder) =>
-            existingOrder.id === order.id
-        );
+      setOrders((prevOrders) => {
+        const alreadyExists =
+          prevOrders.some(
+            (existingOrder) =>
+              existingOrder.id === order.id
+          );
 
         if (alreadyExists) {
-          return prev;
+          return prevOrders;
         }
 
-        return [...prev, order];
+        return [
+          ...prevOrders,
+          order,
+        ];
       });
-    });
+    };
 
+    // --------------------------------------------------
+    // Order status update
+    // --------------------------------------------------
 
-    /*
-     * =====================================================
-     * ORDER STATUS
-     * =====================================================
-     */
-    socket.on('order:status', (updated) => {
-
-  console.log('🔄 ORDER STATUS SOCKET RECEIVED:', updated);
-
-  setOrders((prev) => {
-
-    if (
-      updated.status === 'served' ||
-      updated.status === 'cancelled'
-    ) {
-      return prev.filter(
-        (order) => order.id !== updated.id
+    const handleOrderStatus = (updatedOrder) => {
+      console.log(
+        'Order status updated:',
+        updatedOrder
       );
-    }
 
-    return prev.map((order) =>
-      order.id === updated.id
-        ? {
-            ...order,
-            ...updated,
+      setOrders((prevOrders) => {
+        // Remove completed/cancelled orders
+        if (
+          updatedOrder.status === 'served' ||
+          updatedOrder.status === 'cancelled'
+        ) {
+          return prevOrders.filter(
+            (order) =>
+              order.id !== updatedOrder.id
+          );
+        }
+
+        // Update existing order
+        return prevOrders.map((order) =>
+          order.id === updatedOrder.id
+            ? {
+                ...order,
+                ...updatedOrder,
+              }
+            : order
+        );
+      });
+    };
+
+    // --------------------------------------------------
+    // Order item status update
+    // --------------------------------------------------
+
+    const handleItemStatus = (data) => {
+      const updatedItem = data?.item;
+
+      if (!updatedItem) {
+        return;
+      }
+
+      setOrders((prevOrders) =>
+        prevOrders.map((order) => {
+          if (
+            order.id !== data.order_id
+          ) {
+            return order;
           }
-        : order
+
+          return {
+            ...order,
+            items: Array.isArray(order.items)
+              ? order.items.map((item) =>
+                  item.id === updatedItem.id
+                    ? updatedItem
+                    : item
+                )
+              : order.items,
+          };
+        })
+      );
+    };
+
+    // --------------------------------------------------
+    // Register socket listeners
+    // --------------------------------------------------
+
+    socket.on(
+      'connect',
+      handleConnect
     );
-  });
-});
 
-
-    /*
-     * =====================================================
-     * ORDER ITEM STATUS
-     * =====================================================
-     */
- socket.on(
-  'order:item-status',
-  (data) => {
-    const updatedItem = data.item;
-
-    setOrders((prev) =>
-      prev.map((order) =>
-        order.id === data.order_id
-          ? {
-              ...order,
-              items: order.items.map((item) =>
-                item.id === updatedItem.id
-                  ? updatedItem
-                  : item
-              ),
-            }
-          : order
-      )
+    socket.on(
+      'disconnect',
+      handleDisconnect
     );
-  }
-);
 
-    /*
-     * =====================================================
-     * CLEANUP
-     * =====================================================
-     */
+    socket.on(
+      'connect_error',
+      handleConnectError
+    );
+
+    socket.on(
+      'order:new',
+      handleNewOrder
+    );
+
+    socket.on(
+      'order:status',
+      handleOrderStatus
+    );
+
+    socket.on(
+      'order:item-status',
+      handleItemStatus
+    );
+
+    // --------------------------------------------------
+    // Cleanup
+    // --------------------------------------------------
+
     return () => {
-
       cancelled = true;
 
       document.removeEventListener(
@@ -342,30 +402,52 @@ export function useKitchenOrders(restaurantId) {
         unlockAudio
       );
 
-      socket.off('connect');
-      socket.off('disconnect');
-      socket.off('order:new');
-      socket.off('order:status');
-      socket.off('order:item-status');
+      socket.off(
+        'connect',
+        handleConnect
+      );
+
+      socket.off(
+        'disconnect',
+        handleDisconnect
+      );
+
+      socket.off(
+        'connect_error',
+        handleConnectError
+      );
+
+      socket.off(
+        'order:new',
+        handleNewOrder
+      );
+
+      socket.off(
+        'order:status',
+        handleOrderStatus
+      );
+
+      socket.off(
+        'order:item-status',
+        handleItemStatus
+      );
 
       socket.disconnect();
 
-      socketRef.current = null;
+      setConnected(false);
       soundRef.current = null;
     };
-
   }, [restaurantId]);
 
+  // --------------------------------------------------
+  // Sort oldest orders first
+  // --------------------------------------------------
 
-  /*
-   * Oldest orders first.
-   */
   const sortedOrders = [...orders].sort(
     (a, b) =>
       new Date(a.created_at) -
       new Date(b.created_at)
   );
-
 
   return {
     orders: sortedOrders,
