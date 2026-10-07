@@ -16,15 +16,15 @@ export const getPublicMenu = (restaurantId) =>
 export const placeOrder = (data) =>
   api.post('/orders', data);
 
-export const getOrder = (orderId) =>
-  api.get(`/orders/${orderId}`);
+export const getOrder = (orderId, sessionToken) =>
+  api.get(`/orders/${orderId}`, { params: { sessionToken } });
 
-export const getOrderBill = (orderId) =>
-  api.get(`/orders/${orderId}/bill`);
+export const getOrderBill = (orderId, sessionToken) =>
+  api.get(`/orders/${orderId}/bill`, { params: { sessionToken } });
 
 // Cancel Order
-export const cancelOrder = (orderId) =>
-  api.patch(`/orders/${orderId}/cancel`);
+export const cancelOrder = (orderId, sessionToken) =>
+  api.patch(`/orders/${orderId}/cancel`, { sessionToken });
 
 // Waiter
 export const callWaiter = (data) =>
