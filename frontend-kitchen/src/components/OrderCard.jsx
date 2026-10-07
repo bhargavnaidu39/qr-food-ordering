@@ -7,6 +7,18 @@ const NEXT_STATUS = {
   ready: 'served',
 };
 
+const NEXT_ITEM_STATUS = {
+  pending: 'preparing',
+  preparing: 'ready',
+  ready: 'served',
+};
+
+const NEXT_ITEM_LABEL = {
+  pending: 'Start preparing',
+  preparing: 'Mark ready',
+  ready: 'Mark served',
+};
+
 const NEXT_LABEL = {
   placed: 'Accept order',
   accepted: 'Start preparing',
@@ -43,7 +55,8 @@ export default function OrderCard({ order }) {
   }
 
   async function handleItemToggle(item) {
-    const next = item.item_status === 'ready' ? 'preparing' : 'ready';
+    const next = NEXT_ITEM_STATUS[item.item_status];
+    if (!next) return;
     await updateItemStatus(item.id, next);
   }
 
@@ -81,9 +94,11 @@ export default function OrderCard({ order }) {
               className={`text-xs px-2 py-0.5 rounded-full border
                 ${item.item_status === 'ready'
                   ? 'bg-green-100 text-green-700 border-green-300'
+                  : item.item_status === 'preparing'
+                  ? 'bg-orange-100 text-orange-700 border-orange-300'
                   : 'bg-gray-100 text-gray-500 border-gray-300'}`}
             >
-              {item.item_status === 'ready' ? '✓ ready' : 'mark ready'}
+              {NEXT_ITEM_LABEL[item.item_status] || item.item_status}
             </button>
           </li>
         ))}
