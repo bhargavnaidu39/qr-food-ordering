@@ -44,13 +44,17 @@ export default function useOrderStatus({
 
       const item = payload?.item;
 
-      if (!item?.id || !item?.status) {
+      const status =
+        item?.item_status ||
+        item?.status;
+
+      if (!item?.id || !status) {
         return;
       }
 
       setItemStatuses((previous) => ({
         ...previous,
-        [item.id]: item.status,
+        [item.id]: status,
       }));
     };
 
