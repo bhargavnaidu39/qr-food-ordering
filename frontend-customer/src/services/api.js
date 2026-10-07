@@ -1,31 +1,43 @@
 import axios from 'axios';
 
+const API_BASE =
+  import.meta.env.VITE_API_URL ||
+  'https://qr-food-backend-d54u.onrender.com/api';
+
 const axiosInstance = axios.create({
-  baseURL: 'http://localhost:5000/api'
+  baseURL: API_BASE,
+  headers: {
+    'Content-Type': 'application/json',
+  },
 });
 
-// Resolve QR/table
+
+// --------------------------------------------------
+// RESOLVE QR / TABLE
+// --------------------------------------------------
+
 export const resolveTable = (token) => {
-  return axiosInstance.get(`/tables/resolve/${token}`);
-};
-
-// Update waiter request status
-export const updateWaiterRequestStatus = async (requestId, status) => {
-  const response = await axiosInstance.patch(
-    `/waiter-requests/${requestId}/status`,
-    { status }
+  return axiosInstance.get(
+    `/tables/resolve/${token}`
   );
-
-  return response.data;
 };
 
-// Get public menu
+
+// --------------------------------------------------
+// PUBLIC MENU
+// --------------------------------------------------
+
 export const getPublicMenu = (restaurantId) => {
   return axiosInstance.get(
     `/menu/restaurant/${restaurantId}/public`
   );
 };
-// Call waiter
+
+
+// --------------------------------------------------
+// CALL WAITER
+// --------------------------------------------------
+
 export const callWaiter = async (data) => {
   const response = await axiosInstance.post(
     '/waiter-requests',
@@ -34,5 +46,40 @@ export const callWaiter = async (data) => {
 
   return response.data;
 };
+
+
+// --------------------------------------------------
+// ACTIVE WAITER REQUEST
+// --------------------------------------------------
+
+export const getActiveWaiterRequest = async (
+  tableId
+) => {
+  const response = await axiosInstance.get(
+    `/waiter-requests/table/${tableId}/active`
+  );
+
+  return response.data;
+};
+
+
+// --------------------------------------------------
+// UPDATE WAITER REQUEST
+// --------------------------------------------------
+
+export const updateWaiterRequestStatus = async (
+  requestId,
+  status
+) => {
+  const response = await axiosInstance.patch(
+    `/waiter-requests/${requestId}/status`,
+    {
+      status,
+    }
+  );
+
+  return response.data;
+};
+
 
 export default axiosInstance;
