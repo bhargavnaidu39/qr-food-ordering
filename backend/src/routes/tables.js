@@ -29,6 +29,7 @@ router.post(
 router.get(
   '/restaurant/:restaurantId',
   requireAuth,
+  requireRole('admin'),
   tablesController.listTables
 );
 
