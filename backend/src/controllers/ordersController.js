@@ -928,10 +928,13 @@ async function updateOrderItemStatus(req, res) {
  * Basic operational analytics for the admin dashboard.
  */
 async function getAnalytics(req, res) {
-  const { restaurantId } = req.params;
-  const {
-    days = 7,
-  } = req.query;
+  const requestedRestaurantId = Number(req.params.restaurantId);
+  const restaurantId = Number(req.staff.restaurantId);
+  const { days = 7 } = req.query;
+
+  if (!Number.isInteger(requestedRestaurantId) || requestedRestaurantId !== restaurantId) {
+    return res.status(403).json({ error: 'Access denied' });
+  }
 
   try {
     const totalsResult = await db.query(
@@ -1043,66 +1046,59 @@ async function getAnalytics(req, res) {
  * Currently allowed only while order is placed.
  */
 async function cancelOrder(req, res) {
-  const {
-    orderId,
-  } = req.params;
+  const orderId = Number(req.params.orderId);
+  const { sessionToken } = req.body;
+
+  if (!Number.isInteger(orderId) || !sessionToken) {
+    return res.status(400).json({ error: 'orderId and sessionToken are required' });
+  }
 
   try {
     const existing = await db.query(
       `
-      SELECT *
-      FROM orders
-      WHERE id = $1
+      SELECT o.*
+      FROM orders o
+      JOIN table_sessions ts ON ts.id = o.session_id
+      WHERE o.id = $1
+        AND ts.session_token = $2
+        AND ts.status IN ('active', 'closed')
+      LIMIT 1
       `,
-      [orderId]
+      [orderId, sessionToken]
     );
 
     if (existing.rows.length === 0) {
-      return res.status(404).json({
-        error: 'Order not found',
-      });
+      return res.status(404).json({ error: 'Order not found' });
     }
 
     const order = existing.rows[0];
 
     if (order.status !== 'placed') {
-      return res.status(400).json({
-        error:
-          'Order can no longer be cancelled.',
-      });
+      return res.status(400).json({ error: 'Order can no longer be cancelled.' });
     }
 
     const result = await db.query(
       `
       UPDATE orders
-      SET
-        status = 'cancelled',
-        updated_at = NOW()
-      WHERE id = $1
+      SET status = 'cancelled', updated_at = NOW()
+      WHERE id = $1 AND status = 'placed'
       RETURNING *
       `,
       [orderId]
     );
 
-    const updatedOrder =
-      result.rows[0];
+    if (result.rows.length === 0) {
+      return res.status(409).json({ error: 'Order status changed. Please refresh.' });
+    }
 
-    sockets.emitOrderStatusChange(
-      updatedOrder.restaurant_id,
-      updatedOrder
-    );
+    const updatedOrder = result.rows[0];
+
+    sockets.emitOrderStatusChange(updatedOrder.restaurant_id, updatedOrder);
 
     res.json(updatedOrder);
-
   } catch (err) {
-    console.error(
-      'cancelOrder error:',
-      err
-    );
-
-    res.status(500).json({
-      error: 'Failed to cancel order',
-    });
+    console.error('cancelOrder error:', err);
+    res.status(500).json({ error: 'Failed to cancel order' });
   }
 }
 
@@ -1110,9 +1106,12 @@ async function cancelOrder(req, res) {
  * Get all pending payments for a restaurant.
  */
 async function getPendingPayments(req, res) {
-  const {
-    restaurantId,
-  } = req.params;
+  const requestedRestaurantId = Number(req.params.restaurantId);
+  const restaurantId = Number(req.staff.restaurantId);
+
+  if (!Number.isInteger(requestedRestaurantId) || requestedRestaurantId !== restaurantId) {
+    return res.status(403).json({ error: 'Access denied' });
+  }
 
   try {
     const result = await db.query(
@@ -1152,9 +1151,12 @@ async function getPendingPayments(req, res) {
  * Get all paid orders.
  */
 async function getPaidOrders(req, res) {
-  const {
-    restaurantId,
-  } = req.params;
+  const requestedRestaurantId = Number(req.params.restaurantId);
+  const restaurantId = Number(req.staff.restaurantId);
+
+  if (!Number.isInteger(requestedRestaurantId) || requestedRestaurantId !== restaurantId) {
+    return res.status(403).json({ error: 'Access denied' });
+  }
 
   try {
     const result = await db.query(
@@ -1211,11 +1213,15 @@ async function markOrderPaid(req, res) {
         payment_method = $1,
         paid_at = NOW()
       WHERE id = $2
+        AND restaurant_id = $3
+        AND status = 'served'
+        AND payment_status = 'pending'
       RETURNING *
       `,
       [
         paymentMethod,
         orderId,
+        Number(req.staff.restaurantId),
       ]
     );
 
