@@ -111,7 +111,7 @@ export function useOrderStatus(
 
       socket.emit(
         'join:table',
-        tableId
+        { tableId, sessionToken }
       );
 
     });
