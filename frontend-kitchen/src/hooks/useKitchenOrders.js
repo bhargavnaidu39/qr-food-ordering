@@ -183,7 +183,13 @@ export function useKitchenOrders(restaurantId) {
     /*
      * Join this restaurant's kitchen room.
      */
-    socket.emit('join:kitchen', restaurantId);
+    const staffToken = localStorage.getItem('staffToken');
+    socket.on('connect', () => {
+      socket.emit('join:kitchen', {
+        restaurantId,
+        token: staffToken,
+      });
+    });
 
 
     /*
