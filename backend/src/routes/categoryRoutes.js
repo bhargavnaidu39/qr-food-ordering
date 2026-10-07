@@ -12,6 +12,7 @@ const {
 router.get(
   '/restaurant/:restaurantId',
   requireAuth,
+  requireRole('admin'),
   categoryController.getCategories
 );
 
