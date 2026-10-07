@@ -1,3 +1,6 @@
+const jwt = require('jsonwebtoken');
+const db = require('../config/db');
+
 let ioInstance = null;
 
 // ==========================================================
@@ -8,75 +11,83 @@ function initSockets(io) {
   ioInstance = io;
 
   io.on('connection', (socket) => {
-    console.log(
-      'Socket connected:',
-      socket.id
-    );
+    console.log('Socket connected:', socket.id);
 
-    // ======================================================
-    // KITCHEN ROOM
-    // ======================================================
+    socket.on('join:kitchen', (payload) => {
+      try {
+        const token = payload?.token;
+        const restaurantId = Number(payload?.restaurantId);
+        const decoded = jwt.verify(token, process.env.JWT_SECRET);
 
-    socket.on(
-      'join:kitchen',
-      (restaurantId) => {
-        socket.join(
-          `kitchen:${restaurantId}`
-        );
+        if (
+          !Number.isInteger(restaurantId) ||
+          Number(decoded.restaurantId) !== restaurantId ||
+          !['admin', 'kitchen', 'waiter'].includes(decoded.role)
+        ) {
+          return socket.emit('socket:error', { error: 'Access denied' });
+        }
 
-        console.log(
-          `Socket ${socket.id} joined kitchen:${restaurantId}`
-        );
+        socket.join(`kitchen:${restaurantId}`);
+      } catch {
+        socket.emit('socket:error', { error: 'Invalid staff session' });
       }
-    );
+    });
 
-    // ======================================================
-    // CUSTOMER TABLE ROOM
-    // ======================================================
+    socket.on('join:admin', (payload) => {
+      try {
+        const token = payload?.token;
+        const restaurantId = Number(payload?.restaurantId);
+        const decoded = jwt.verify(token, process.env.JWT_SECRET);
 
-    socket.on(
-      'join:table',
-      (tableId) => {
-        socket.join(
-          `table:${tableId}`
-        );
+        if (
+          !Number.isInteger(restaurantId) ||
+          Number(decoded.restaurantId) !== restaurantId ||
+          decoded.role !== 'admin'
+        ) {
+          return socket.emit('socket:error', { error: 'Access denied' });
+        }
 
-        console.log(
-          `Socket ${socket.id} joined table:${tableId}`
-        );
+        socket.join(`admin:${restaurantId}`);
+      } catch {
+        socket.emit('socket:error', { error: 'Invalid admin session' });
       }
-    );
+    });
 
-    // ======================================================
-    // ADMIN ROOM
-    // ======================================================
+    socket.on('join:table', async (payload) => {
+      try {
+        const tableId = Number(payload?.tableId);
+        const sessionToken = payload?.sessionToken;
 
-    socket.on(
-      'join:admin',
-      (restaurantId) => {
-        socket.join(
-          `admin:${restaurantId}`
+        if (!Number.isInteger(tableId) || !sessionToken) {
+          return socket.emit('socket:error', { error: 'Invalid table session' });
+        }
+
+        const result = await db.query(
+          `
+          SELECT 1
+          FROM table_sessions
+          WHERE table_id = $1
+            AND session_token = $2
+            AND status IN ('active', 'closed')
+          LIMIT 1
+          `,
+          [tableId, sessionToken]
         );
 
-        console.log(
-          `Socket ${socket.id} joined admin:${restaurantId}`
-        );
+        if (result.rows.length === 0) {
+          return socket.emit('socket:error', { error: 'Invalid table session' });
+        }
+
+        socket.join(`table:${tableId}`);
+      } catch (err) {
+        console.error('join:table error:', err);
+        socket.emit('socket:error', { error: 'Unable to join table' });
       }
-    );
+    });
 
-    // ======================================================
-    // DISCONNECT
-    // ======================================================
-
-    socket.on(
-      'disconnect',
-      () => {
-        console.log(
-          'Socket disconnected:',
-          socket.id
-        );
-      }
-    );
+    socket.on('disconnect', () => {
+      console.log('Socket disconnected:', socket.id);
+    });
   });
 }
 
