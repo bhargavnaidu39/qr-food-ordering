@@ -25,9 +25,10 @@ export default function OrderStatusPage() {
 
   const tableId = state?.tableId ?? savedOrder?.tableId;
   const orderId = state?.orderId ?? savedOrder?.orderId;
+  const sessionToken = state?.sessionToken ?? savedOrder?.sessionToken;
 
   // Always call hooks before returning
-  const { orderStatus, loading } = useOrderStatus(tableId, orderId);
+  const { orderStatus, loading } = useOrderStatus(tableId, orderId, sessionToken);
   const [cancelling, setCancelling] = useState(false);
 
 async function handleCancelOrder() {
@@ -40,7 +41,7 @@ async function handleCancelOrder() {
   try {
     setCancelling(true);
 
-    await cancelOrder(orderId);
+    await cancelOrder(orderId, sessionToken);
 
     localStorage.removeItem('activeOrder');
 
@@ -63,7 +64,9 @@ async function handleCancelOrder() {
         localStorage.removeItem('activeOrder');
         navigate(`/order/${token}/bill`, {
   state: {
-    orderId
+    orderId,
+    tableId,
+    sessionToken,
   }
 });
       }, 5000);
