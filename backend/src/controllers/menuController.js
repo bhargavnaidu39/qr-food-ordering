@@ -1,84 +1,287 @@
 const db = require('../config/db');
 
-/** Public: customer-facing menu, grouped by category, available items only. */
+/**
+ * Public: customer-facing menu.
+ */
 async function getPublicMenu(req, res) {
-  const { restaurantId } = req.params;
+  const restaurantId = Number(req.params.restaurantId);
+
+  if (!Number.isInteger(restaurantId)) {
+    return res.status(400).json({
+      error: 'Invalid restaurant ID',
+    });
+  }
+
   try {
     const result = await db.query(
-      `SELECT mi.*, mc.name AS category_name
-       FROM menu_items mi
-       LEFT JOIN menu_categories mc ON mc.id = mi.category_id
-       WHERE mi.restaurant_id = $1 AND mi.is_available = TRUE
-       ORDER BY mc.display_order, mi.name`,
+      `
+      SELECT
+        mi.*,
+        mc.name AS category_name
+      FROM menu_items mi
+      LEFT JOIN menu_categories mc
+        ON mc.id = mi.category_id
+      WHERE mi.restaurant_id = $1
+        AND mi.is_available = TRUE
+      ORDER BY
+        mc.display_order,
+        mi.name
+      `,
       [restaurantId]
     );
-    res.json(result.rows);
+
+    return res.json(result.rows);
   } catch (err) {
     console.error('getPublicMenu error:', err);
-    res.status(500).json({ error: 'Failed to fetch menu' });
+
+    return res.status(500).json({
+      error: 'Failed to fetch menu',
+    });
   }
 }
 
-/** Staff: full menu including unavailable items, for admin editing. */
+/**
+ * Staff: full menu including unavailable items.
+ */
 async function getFullMenu(req, res) {
-  const requestedRestaurantId = Number(req.params.restaurantId);
-  const restaurantId = Number(req.staff.restaurantId);
+  const requestedRestaurantId =
+    Number(req.params.restaurantId);
 
-  if (!Number.isInteger(requestedRestaurantId) || requestedRestaurantId !== restaurantId) {
-    return res.status(403).json({ error: 'Access denied' });
+  const restaurantId =
+    Number(req.staff.restaurantId);
+
+  if (
+    !Number.isInteger(requestedRestaurantId) ||
+    requestedRestaurantId !== restaurantId
+  ) {
+    return res.status(403).json({
+      error: 'Access denied',
+    });
   }
 
   try {
     const result = await db.query(
-      `SELECT mi.*, mc.name AS category_name
-       FROM menu_items mi
-       LEFT JOIN menu_categories mc ON mc.id = mi.category_id
-       WHERE mi.restaurant_id = $1
-       ORDER BY mc.display_order, mi.name`,
+      `
+      SELECT
+        mi.*,
+        mc.name AS category_name
+      FROM menu_items mi
+      LEFT JOIN menu_categories mc
+        ON mc.id = mi.category_id
+      WHERE mi.restaurant_id = $1
+      ORDER BY
+        mc.display_order,
+        mi.name
+      `,
       [restaurantId]
     );
-    res.json(result.rows);
+
+    return res.json(result.rows);
   } catch (err) {
     console.error('getFullMenu error:', err);
-    res.status(500).json({ error: 'Failed to fetch menu' });
+
+    return res.status(500).json({
+      error: 'Failed to fetch menu',
+    });
   }
 }
 
+/**
+ * Create menu item.
+ */
 async function createMenuItem(req, res) {
-  const { categoryId, name, description, price, imageUrl, avgPrepMinutes, station } = req.body;
-  const restaurantId = Number(req.staff.restaurantId);
+  const {
+    categoryId,
+    name,
+    description,
+    price,
+    imageUrl,
+    avgPrepMinutes,
+    station,
+  } = req.body;
+
+  const restaurantId =
+    Number(req.staff.restaurantId);
+
+  if (!Number.isInteger(restaurantId)) {
+    return res.status(403).json({
+      error: 'Access denied',
+    });
+  }
+
+  if (!name || !String(name).trim()) {
+    return res.status(400).json({
+      error: 'Menu item name is required',
+    });
+  }
+
+  const numericPrice = Number(price);
+
+  if (
+    !Number.isFinite(numericPrice) ||
+    numericPrice < 0
+  ) {
+    return res.status(400).json({
+      error: 'Invalid price',
+    });
+  }
+
+  let numericCategoryId = null;
+
+  if (
+    categoryId !== null &&
+    categoryId !== undefined &&
+    categoryId !== ''
+  ) {
+    numericCategoryId = Number(categoryId);
+
+    if (!Number.isInteger(numericCategoryId)) {
+      return res.status(400).json({
+        error: 'Invalid category ID',
+      });
+    }
+  }
+
   try {
+    // Category must belong to the same restaurant.
+    if (numericCategoryId !== null) {
+      const categoryResult = await db.query(
+        `
+        SELECT id
+        FROM menu_categories
+        WHERE id = $1
+          AND restaurant_id = $2
+        LIMIT 1
+        `,
+        [
+          numericCategoryId,
+          restaurantId,
+        ]
+      );
+
+      if (categoryResult.rows.length === 0) {
+        return res.status(400).json({
+          error:
+            'Selected category does not belong to this restaurant',
+        });
+      }
+    }
+
+    const prepMinutes =
+      Number(avgPrepMinutes);
+
+    const safePrepMinutes =
+      Number.isInteger(prepMinutes) &&
+      prepMinutes > 0
+        ? prepMinutes
+        : 10;
+
     const result = await db.query(
-      `INSERT INTO menu_items
-        (restaurant_id, category_id, name, description, price, image_url, avg_prep_minutes, station)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
-      [restaurantId, categoryId, name, description, price, imageUrl, avgPrepMinutes || 10, station]
+      `
+      INSERT INTO menu_items
+        (
+          restaurant_id,
+          category_id,
+          name,
+          description,
+          price,
+          image_url,
+          avg_prep_minutes,
+          station
+        )
+      VALUES
+        ($1,$2,$3,$4,$5,$6,$7,$8)
+      RETURNING *
+      `,
+      [
+        restaurantId,
+        numericCategoryId,
+        String(name).trim(),
+        description
+          ? String(description).trim()
+          : null,
+        numericPrice,
+        imageUrl
+          ? String(imageUrl).trim()
+          : null,
+        safePrepMinutes,
+        station
+          ? String(station).trim()
+          : null,
+      ]
     );
-    res.status(201).json(result.rows[0]);
+
+    return res.status(201).json(
+      result.rows[0]
+    );
   } catch (err) {
-    console.error('createMenuItem error:', err);
-    res.status(500).json({ error: 'Failed to create menu item' });
+    console.error(
+      'createMenuItem error:',
+      err
+    );
+
+    return res.status(500).json({
+      error: 'Failed to create menu item',
+    });
   }
 }
 
-/** Toggle availability — the "86 this item" action kitchens use constantly. */
+/**
+ * Toggle menu item availability.
+ */
 async function toggleAvailability(req, res) {
-  const { itemId } = req.params;
+  const itemId = Number(req.params.itemId);
+  const restaurantId =
+    Number(req.staff.restaurantId);
+
+  if (!Number.isInteger(itemId)) {
+    return res.status(400).json({
+      error: 'Invalid menu item ID',
+    });
+  }
+
   try {
     const result = await db.query(
-      `UPDATE menu_items SET is_available = NOT is_available WHERE id = $1 AND restaurant_id = $2 RETURNING *`,
-      [itemId, Number(req.staff.restaurantId)]
+      `
+      UPDATE menu_items
+      SET
+        is_available = NOT is_available
+      WHERE id = $1
+        AND restaurant_id = $2
+      RETURNING *
+      `,
+      [
+        itemId,
+        restaurantId,
+      ]
     );
-    if (result.rows.length === 0) return res.status(404).json({ error: 'Item not found' });
-    res.json(result.rows[0]);
+
+    if (result.rows.length === 0) {
+      return res.status(404).json({
+        error: 'Item not found',
+      });
+    }
+
+    return res.json(
+      result.rows[0]
+    );
   } catch (err) {
-    console.error('toggleAvailability error:', err);
-    res.status(500).json({ error: 'Failed to toggle availability' });
+    console.error(
+      'toggleAvailability error:',
+      err
+    );
+
+    return res.status(500).json({
+      error: 'Failed to toggle availability',
+    });
   }
 }
-/** Admin: update an existing menu item. */
+
+/**
+ * Update existing menu item.
+ */
 async function updateMenuItem(req, res) {
-  const { itemId } = req.params;
+  const itemId = Number(req.params.itemId);
 
   const {
     categoryId,
@@ -90,13 +293,61 @@ async function updateMenuItem(req, res) {
     station,
   } = req.body;
 
+  const restaurantId =
+    Number(req.staff.restaurantId);
+
+  if (!Number.isInteger(itemId)) {
+    return res.status(400).json({
+      error: 'Invalid menu item ID',
+    });
+  }
+
+  if (!name || !String(name).trim()) {
+    return res.status(400).json({
+      error: 'Menu item name is required',
+    });
+  }
+
+  const numericPrice = Number(price);
+
+  if (
+    !Number.isFinite(numericPrice) ||
+    numericPrice < 0
+  ) {
+    return res.status(400).json({
+      error: 'Invalid price',
+    });
+  }
+
+  let numericCategoryId = null;
+
+  if (
+    categoryId !== null &&
+    categoryId !== undefined &&
+    categoryId !== ''
+  ) {
+    numericCategoryId = Number(categoryId);
+
+    if (!Number.isInteger(numericCategoryId)) {
+      return res.status(400).json({
+        error: 'Invalid category ID',
+      });
+    }
+  }
+
   try {
-    // Make sure the item exists
     const existing = await db.query(
-      `SELECT id
-       FROM menu_items
-       WHERE id = $1 AND restaurant_id = $2`,
-      [itemId, Number(req.staff.restaurantId)]
+      `
+      SELECT id
+      FROM menu_items
+      WHERE id = $1
+        AND restaurant_id = $2
+      LIMIT 1
+      `,
+      [
+        itemId,
+        restaurantId,
+      ]
     );
 
     if (existing.rows.length === 0) {
@@ -105,53 +356,115 @@ async function updateMenuItem(req, res) {
       });
     }
 
+    // Prevent cross-restaurant category assignment.
+    if (numericCategoryId !== null) {
+      const categoryResult = await db.query(
+        `
+        SELECT id
+        FROM menu_categories
+        WHERE id = $1
+          AND restaurant_id = $2
+        LIMIT 1
+        `,
+        [
+          numericCategoryId,
+          restaurantId,
+        ]
+      );
+
+      if (categoryResult.rows.length === 0) {
+        return res.status(400).json({
+          error:
+            'Selected category does not belong to this restaurant',
+        });
+      }
+    }
+
+    const prepMinutes =
+      Number(avgPrepMinutes);
+
+    const safePrepMinutes =
+      Number.isInteger(prepMinutes) &&
+      prepMinutes > 0
+        ? prepMinutes
+        : 10;
+
     const result = await db.query(
-      `UPDATE menu_items
-       SET
-         category_id = $1,
-         name = $2,
-         description = $3,
-         price = $4,
-         image_url = $5,
-         avg_prep_minutes = $6,
-         station = $7
-       WHERE id = $8 AND restaurant_id = $9
-       RETURNING *`,
+      `
+      UPDATE menu_items
+      SET
+        category_id = $1,
+        name = $2,
+        description = $3,
+        price = $4,
+        image_url = $5,
+        avg_prep_minutes = $6,
+        station = $7
+      WHERE id = $8
+        AND restaurant_id = $9
+      RETURNING *
+      `,
       [
-        categoryId || null,
-        name,
-        description || null,
-        price,
-        imageUrl || null,
-        avgPrepMinutes || 10,
-        station || null,
+        numericCategoryId,
+        String(name).trim(),
+        description
+          ? String(description).trim()
+          : null,
+        numericPrice,
+        imageUrl
+          ? String(imageUrl).trim()
+          : null,
+        safePrepMinutes,
+        station
+          ? String(station).trim()
+          : null,
         itemId,
-        Number(req.staff.restaurantId),
+        restaurantId,
       ]
     );
 
-    res.json(result.rows[0]);
+    return res.json(
+      result.rows[0]
+    );
   } catch (err) {
-    console.error('updateMenuItem error:', err);
+    console.error(
+      'updateMenuItem error:',
+      err
+    );
 
-    res.status(500).json({
+    return res.status(500).json({
       error: 'Failed to update menu item',
     });
   }
 }
 
-
-/** Admin: permanently delete a menu item if it has never been ordered. */
+/**
+ * Delete menu item if it has never been ordered.
+ */
 async function deleteMenuItem(req, res) {
-  const { itemId } = req.params;
+  const itemId = Number(req.params.itemId);
+  const restaurantId =
+    Number(req.staff.restaurantId);
+
+  if (!Number.isInteger(itemId)) {
+    return res.status(400).json({
+      error: 'Invalid menu item ID',
+    });
+  }
 
   try {
-    // Check whether the menu item exists
     const existing = await db.query(
-      `SELECT id
-       FROM menu_items
-       WHERE id = $1 AND restaurant_id = $2`,
-      [itemId, Number(req.staff.restaurantId)]
+      `
+      SELECT id
+      FROM menu_items
+      WHERE id = $1
+        AND restaurant_id = $2
+      LIMIT 1
+      `,
+      [
+        itemId,
+        restaurantId,
+      ]
     );
 
     if (existing.rows.length === 0) {
@@ -160,12 +473,13 @@ async function deleteMenuItem(req, res) {
       });
     }
 
-    // Do not delete an item that appears in order history.
     const orderCheck = await db.query(
-      `SELECT 1
-       FROM order_items
-       WHERE menu_item_id = $1
-       LIMIT 1`,
+      `
+      SELECT 1
+      FROM order_items
+      WHERE menu_item_id = $1
+      LIMIT 1
+      `,
       [itemId]
     );
 
@@ -177,24 +491,35 @@ async function deleteMenuItem(req, res) {
     }
 
     const result = await db.query(
-      `DELETE FROM menu_items
-       WHERE id = $1 AND restaurant_id = $2
-       RETURNING *`,
-      [itemId, Number(req.staff.restaurantId)]
+      `
+      DELETE FROM menu_items
+      WHERE id = $1
+        AND restaurant_id = $2
+      RETURNING *
+      `,
+      [
+        itemId,
+        restaurantId,
+      ]
     );
 
-    res.json({
-      message: 'Menu item deleted successfully',
+    return res.json({
+      message:
+        'Menu item deleted successfully',
       item: result.rows[0],
     });
   } catch (err) {
-    console.error('deleteMenuItem error:', err);
+    console.error(
+      'deleteMenuItem error:',
+      err
+    );
 
-    res.status(500).json({
+    return res.status(500).json({
       error: 'Failed to delete menu item',
     });
   }
 }
+
 module.exports = {
   getPublicMenu,
   getFullMenu,
