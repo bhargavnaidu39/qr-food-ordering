@@ -43,7 +43,7 @@ api.interceptors.response.use(
       localStorage.removeItem('staffToken');
       localStorage.removeItem('staffInfo');
 
-      window.location.href = '/login';
+      window.location.hash = '#/login';
     }
 
     return Promise.reject(error);
