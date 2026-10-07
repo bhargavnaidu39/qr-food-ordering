@@ -3,7 +3,7 @@ const express = require('express');
 const router = express.Router();
 
 const ordersController = require('../controllers/ordersController');
-const { requireAuth } = require('../middleware/auth');
+const { requireAuth, requireRole } = require('../middleware/auth');
 
 // ==================================================
 // CUSTOMER ROUTES
@@ -49,6 +49,7 @@ router.get(
 router.patch(
   '/:orderId/status',
   requireAuth,
+  requireRole('admin', 'kitchen'),
   ordersController.updateOrderStatus
 );
 
@@ -56,6 +57,7 @@ router.patch(
 router.patch(
   '/items/:orderItemId/status',
   requireAuth,
+  requireRole('admin', 'kitchen'),
   ordersController.updateOrderItemStatus
 );
 
@@ -67,6 +69,7 @@ router.patch(
 router.get(
   '/restaurant/:restaurantId/analytics',
   requireAuth,
+  requireRole('admin'),
   ordersController.getAnalytics
 );
 
@@ -79,6 +82,7 @@ router.get(
 router.get(
   '/restaurant/:restaurantId/payments',
   requireAuth,
+  requireRole('admin'),
   ordersController.getPendingPayments
 );
 
@@ -86,6 +90,7 @@ router.get(
 router.get(
   '/restaurant/:restaurantId/paid',
   requireAuth,
+  requireRole('admin'),
   ordersController.getPaidOrders
 );
 
@@ -93,6 +98,7 @@ router.get(
 router.patch(
   '/:orderId/pay',
   requireAuth,
+  requireRole('admin'),
   ordersController.markOrderPaid
 );
 
