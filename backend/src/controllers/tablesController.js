@@ -6,7 +6,8 @@ const db = require('../config/db');
  * Create a table and generate its QR code.
  */
 async function createTable(req, res) {
-  const { restaurantId, tableNumber } = req.body;
+  const { tableNumber } = req.body;
+  const restaurantId = Number(req.staff.restaurantId);
 
   const qrToken = uuidv4();
 
@@ -211,7 +212,12 @@ async function resolveTableByToken(req, res) {
  * List all tables for a restaurant.
  */
 async function listTables(req, res) {
-  const { restaurantId } = req.params;
+  const requestedRestaurantId = Number(req.params.restaurantId);
+  const restaurantId = Number(req.staff.restaurantId);
+
+  if (!Number.isInteger(requestedRestaurantId) || requestedRestaurantId !== restaurantId) {
+    return res.status(403).json({ error: 'Access denied' });
+  }
 
   try {
     const result = await db.query(
