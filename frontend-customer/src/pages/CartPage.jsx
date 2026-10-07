@@ -189,10 +189,15 @@ export default function CartPage() {
             const itemTotal =
               Number(item.price) * quantity;
 
-            const imageUrl = item.image_url
-              ? `http://localhost:5000${item.image_url}`
-              : null;
+         const API_BASE =
+  import.meta.env.VITE_API_URL ||
+  'https://qr-food-backend-d54u.onrender.com/api';
 
+const SERVER_BASE = API_BASE.replace(/\/api$/, '');
+
+const imageUrl = item.image_url
+  ? `${SERVER_BASE}${item.image_url}`
+  : null;
             return (
 
               <div
