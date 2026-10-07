@@ -23,13 +23,33 @@ const allowedOrigins = [
   'http://localhost:3000',
   'http://localhost:3001',
   'http://localhost:3002',
-
   process.env.FRONTEND_CUSTOMER_URL,
   process.env.FRONTEND_KITCHEN_URL,
   process.env.FRONTEND_ADMIN_URL,
-].filter(Boolean);
+]
+  .filter(Boolean)
+  .map((origin) => origin.replace(/\\/$/, ''));
+
 console.log('Allowed Origins:', allowedOrigins);
-app.use(cors({ origin: allowedOrigins }));
+
+app.use(
+  cors({
+    origin(origin, callback) {
+      // Allow non-browser/server-to-server requests.
+      if (!origin) {
+        return callback(null, true);
+      }
+
+      const normalizedOrigin = origin.replace(/\\/$/, '');
+
+      if (allowedOrigins.includes(normalizedOrigin)) {
+        return callback(null, true);
+      }
+
+      return callback(new Error('CORS origin not allowed'));
+    },
+  })
+);
 app.use(express.json());
 
 // Socket.io shares the same HTTP server as Express, and the same CORS list —
