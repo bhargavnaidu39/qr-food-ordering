@@ -4,7 +4,12 @@ const db = require('../config/db');
  * Get all categories for a restaurant
  */
 async function getCategories(req, res) {
-  const { restaurantId } = req.params;
+  const requestedRestaurantId = Number(req.params.restaurantId);
+  const restaurantId = Number(req.staff.restaurantId);
+
+  if (!Number.isInteger(requestedRestaurantId) || requestedRestaurantId !== restaurantId) {
+    return res.status(403).json({ error: 'Access denied' });
+  }
 
   try {
     const result = await db.query(
@@ -29,7 +34,8 @@ async function getCategories(req, res) {
  * Create a new category
  */
 async function createCategory(req, res) {
-  const { restaurantId, name, displayOrder } = req.body;
+  const { name, displayOrder } = req.body;
+  const restaurantId = Number(req.staff.restaurantId);
 
   if (!restaurantId || !name || !name.trim()) {
     return res.status(400).json({
@@ -78,12 +84,13 @@ async function updateCategory(req, res) {
       `UPDATE menu_categories
        SET name = $1,
            display_order = $2
-       WHERE id = $3
+       WHERE id = $3 AND restaurant_id = $4
        RETURNING *`,
       [
         name.trim(),
         displayOrder || 1,
         categoryId,
+        Number(req.staff.restaurantId),
       ]
     );
 
