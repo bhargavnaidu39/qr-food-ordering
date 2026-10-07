@@ -7,6 +7,7 @@ const tabs = [
   { to: '/categories', label: 'Categories' },
   { to: '/tables', label: 'Tables & QR codes' },
   { to: '/payments', label: 'Payments' },
+  { to: '/create-account', label: 'Create Account' },
 ];
 
 export default function Layout() {
