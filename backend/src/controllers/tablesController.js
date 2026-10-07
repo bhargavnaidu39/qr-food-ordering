@@ -7,7 +7,22 @@ const db = require('../config/db');
  */
 async function createTable(req, res) {
   const { tableNumber } = req.body;
-  const restaurantId = Number(req.staff.restaurantId);
+
+  const restaurantId = Number(
+    req.staff.restaurantId
+  );
+
+  if (!Number.isInteger(restaurantId)) {
+    return res.status(403).json({
+      error: 'Access denied',
+    });
+  }
+
+  if (!tableNumber || !String(tableNumber).trim()) {
+    return res.status(400).json({
+      error: 'Table number is required',
+    });
+  }
 
   const qrToken = uuidv4();
 
@@ -20,25 +35,41 @@ async function createTable(req, res) {
         ($1, $2, $3)
       RETURNING *
       `,
-      [restaurantId, tableNumber, qrToken]
+      [
+        restaurantId,
+        String(tableNumber).trim(),
+        qrToken,
+      ]
     );
 
     const table = result.rows[0];
 
+    const customerUrl =
+      process.env.FRONTEND_CUSTOMER_URL;
+
+    if (!customerUrl) {
+      return res.status(500).json({
+        error:
+          'FRONTEND_CUSTOMER_URL is not configured',
+      });
+    }
+
     const orderingUrl =
-      `${process.env.FRONTEND_CUSTOMER_URL}/order/${qrToken}`;
+      `${customerUrl.replace(/\/$/, '')}/order/${qrToken}`;
 
     const qrDataUrl =
       await QRCode.toDataURL(orderingUrl);
 
-    res.status(201).json({
+    return res.status(201).json({
       ...table,
       orderingUrl,
       qrDataUrl,
     });
-
   } catch (err) {
-    console.error('createTable error:', err);
+    console.error(
+      'createTable error:',
+      err
+    );
 
     if (err.code === '23505') {
       return res.status(409).json({
@@ -47,17 +78,12 @@ async function createTable(req, res) {
       });
     }
 
-    res.status(500).json({
+    return res.status(500).json({
       error: 'Failed to create table',
     });
   }
 }
 
-
-/**
- * Resolve a QR token to table + restaurant info.
- * Used by the customer app.
- */
 /**
  * Resolve a QR token to table + restaurant information
  * and create/reuse an active table session.
@@ -67,14 +93,17 @@ async function createTable(req, res) {
 async function resolveTableByToken(req, res) {
   const { token } = req.params;
 
+  if (!token) {
+    return res.status(400).json({
+      error: 'QR token is required',
+    });
+  }
+
   const client = await db.getClient();
 
   try {
     await client.query('BEGIN');
 
-    // ---------------------------------------------------------
-    // 1. Find the table
-    // ---------------------------------------------------------
     const tableResult = await client.query(
       `
       SELECT
@@ -105,87 +134,86 @@ async function resolveTableByToken(req, res) {
 
     const table = tableResult.rows[0];
 
-    // ---------------------------------------------------------
-    // 2. Check whether this table already has an active session
-    // ---------------------------------------------------------
-    const existingSession = await client.query(
-      `
-      SELECT
-        id,
-        session_token,
-        status,
-        started_at
-      FROM table_sessions
-      WHERE table_id = $1
-        AND status = 'active'
-      LIMIT 1
-      `,
-      [table.id]
-    );
-
-    // ---------------------------------------------------------
-    // 3. TABLE IS ALREADY OCCUPIED
-    // ---------------------------------------------------------
-    if (existingSession.rows.length > 0) {
-  const session = existingSession.rows[0];
-
-  await client.query('COMMIT');
-
-  return res.json({
-    ...table,
-    sessionId: session.id,
-    sessionToken: session.session_token,
-    sessionStatus: session.status,
-    sessionStartedAt: session.started_at,
-  });
-}
-
-    // ---------------------------------------------------------
-    // 4. Create a NEW session
-    // ---------------------------------------------------------
-    const sessionToken = uuidv4();
-
-    const newSession = await client.query(
-      `
-      INSERT INTO table_sessions
-        (
-          table_id,
+    const existingSession =
+      await client.query(
+        `
+        SELECT
+          id,
           session_token,
           status,
           started_at
-        )
-      VALUES
-        ($1, $2, 'active', NOW())
-      RETURNING
-        id,
-        session_token,
-        status,
-        started_at
-      `,
-      [table.id, sessionToken]
-    );
+        FROM table_sessions
+        WHERE table_id = $1
+          AND status = 'active'
+        LIMIT 1
+        `,
+        [table.id]
+      );
 
-    const session = newSession.rows[0];
+    if (existingSession.rows.length > 0) {
+      const session =
+        existingSession.rows[0];
 
-    // ---------------------------------------------------------
-    // 5. Commit
-    // ---------------------------------------------------------
+      await client.query('COMMIT');
+
+      return res.json({
+        ...table,
+        sessionId: session.id,
+        sessionToken:
+          session.session_token,
+        sessionStatus:
+          session.status,
+        sessionStartedAt:
+          session.started_at,
+      });
+    }
+
+    const sessionToken = uuidv4();
+
+    const newSession =
+      await client.query(
+        `
+        INSERT INTO table_sessions
+          (
+            table_id,
+            session_token,
+            status,
+            started_at
+          )
+        VALUES
+          ($1, $2, 'active', NOW())
+        RETURNING
+          id,
+          session_token,
+          status,
+          started_at
+        `,
+        [
+          table.id,
+          sessionToken,
+        ]
+      );
+
+    const session =
+      newSession.rows[0];
+
     await client.query('COMMIT');
 
-    // ---------------------------------------------------------
-    // 6. Return table + NEW session
-    // ---------------------------------------------------------
     return res.json({
       ...table,
       sessionId: session.id,
-      sessionToken: session.session_token,
-      sessionStatus: session.status,
-      sessionStartedAt: session.started_at,
+      sessionToken:
+        session.session_token,
+      sessionStatus:
+        session.status,
+      sessionStartedAt:
+        session.started_at,
     });
-
   } catch (err) {
     try {
-      await client.query('ROLLBACK');
+      await client.query(
+        'ROLLBACK'
+      );
     } catch (rollbackError) {
       console.error(
         'Rollback error:',
@@ -201,22 +229,31 @@ async function resolveTableByToken(req, res) {
     return res.status(500).json({
       error: 'Failed to resolve table',
     });
-
   } finally {
     client.release();
   }
 }
 
-
 /**
  * List all tables for a restaurant.
  */
 async function listTables(req, res) {
-  const requestedRestaurantId = Number(req.params.restaurantId);
-  const restaurantId = Number(req.staff.restaurantId);
+  const requestedRestaurantId =
+    Number(req.params.restaurantId);
 
-  if (!Number.isInteger(requestedRestaurantId) || requestedRestaurantId !== restaurantId) {
-    return res.status(403).json({ error: 'Access denied' });
+  const restaurantId =
+    Number(req.staff.restaurantId);
+
+  if (
+    !Number.isInteger(
+      requestedRestaurantId
+    ) ||
+    requestedRestaurantId !==
+      restaurantId
+  ) {
+    return res.status(403).json({
+      error: 'Access denied',
+    });
   }
 
   try {
@@ -230,20 +267,18 @@ async function listTables(req, res) {
       [restaurantId]
     );
 
-    res.json(result.rows);
-
+    return res.json(result.rows);
   } catch (err) {
     console.error(
       'listTables error:',
       err
     );
 
-    res.status(500).json({
+    return res.status(500).json({
       error: 'Failed to fetch tables',
     });
   }
 }
-
 
 /**
  * Toggle table active/inactive.
@@ -251,16 +286,34 @@ async function listTables(req, res) {
 async function toggleTableStatus(req, res) {
   const { tableId } = req.params;
 
-  try {
+  const restaurantId =
+    Number(req.staff.restaurantId);
 
+  if (!Number.isInteger(restaurantId)) {
+    return res.status(403).json({
+      error: 'Access denied',
+    });
+  }
+
+  if (!tableId) {
+    return res.status(400).json({
+      error: 'Table ID is required',
+    });
+  }
+
+  try {
     const result = await db.query(
       `
       UPDATE tables
       SET is_active = NOT is_active
       WHERE id = $1
+        AND restaurant_id = $2
       RETURNING *
       `,
-      [tableId]
+      [
+        tableId,
+        restaurantId,
+      ]
     );
 
     if (result.rows.length === 0) {
@@ -269,21 +322,21 @@ async function toggleTableStatus(req, res) {
       });
     }
 
-    res.json(result.rows[0]);
-
+    return res.json(
+      result.rows[0]
+    );
   } catch (err) {
-
     console.error(
       'toggleTableStatus error:',
       err
     );
 
-    res.status(500).json({
-      error: 'Failed to update table status',
+    return res.status(500).json({
+      error:
+        'Failed to update table status',
     });
   }
 }
-
 
 module.exports = {
   createTable,
