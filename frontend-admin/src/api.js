@@ -56,6 +56,9 @@ export const login = (email, password) =>
     password,
   });
 
+export const createStaffAccount = (payload) =>
+  api.post('/auth/register', payload);
+
 // ==========================================
 // MENU
 // ==========================================
