@@ -6,20 +6,29 @@ const {
 } = require('../sockets');
 
 /**
- * Customer calls waiter
+ * Customer calls waiter.
  */
 async function callWaiter(req, res) {
-  const { tableId, message } = req.body;
+  const {
+    tableId,
+    sessionToken,
+    message,
+  } = req.body;
 
-  if (!tableId) {
+  const numericTableId =
+    Number(tableId);
+
+  if (
+    !Number.isInteger(numericTableId) ||
+    !sessionToken
+  ) {
     return res.status(400).json({
-      error: 'Table ID is required',
+      error:
+        'tableId and sessionToken are required',
     });
   }
 
   try {
-    // Get table and restaurant from database.
-    // Do not trust restaurantId supplied by the customer.
     const tableResult = await db.query(
       `
       SELECT
@@ -30,7 +39,7 @@ async function callWaiter(req, res) {
       WHERE id = $1
       LIMIT 1
       `,
-      [tableId]
+      [numericTableId]
     );
 
     if (tableResult.rows.length === 0) {
@@ -39,18 +48,85 @@ async function callWaiter(req, res) {
       });
     }
 
-    const table = tableResult.rows[0];
+    const table =
+      tableResult.rows[0];
 
     if (!table.is_active) {
       return res.status(400).json({
-        error: 'This table is currently inactive',
+        error:
+          'This table is currently inactive',
       });
     }
+
+    // Verify the customer actually owns
+    // an active session for this table.
+    const sessionResult =
+      await db.query(
+        `
+        SELECT
+          id,
+          table_id,
+          session_token
+        FROM table_sessions
+        WHERE table_id = $1
+          AND session_token = $2
+          AND status = 'active'
+        LIMIT 1
+        `,
+        [
+          numericTableId,
+          sessionToken,
+        ]
+      );
+
+    if (
+      sessionResult.rows.length === 0
+    ) {
+      return res.status(403).json({
+        error:
+          'Invalid or expired table session. Please scan the QR code again.',
+      });
+    }
+
+    // Prevent duplicate active waiter requests.
+    const existingResult =
+      await db.query(
+        `
+        SELECT *
+        FROM waiter_requests
+        WHERE table_id = $1
+          AND status IN (
+            'pending',
+            'accepted'
+          )
+        ORDER BY created_at DESC
+        LIMIT 1
+        `,
+        [numericTableId]
+      );
+
+    if (existingResult.rows.length > 0) {
+      return res.status(409).json({
+        error:
+          'A waiter request is already active for this table.',
+        request:
+          existingResult.rows[0],
+      });
+    }
+
+    const cleanMessage =
+      typeof message === 'string'
+        ? message.trim().slice(0, 500)
+        : 'Customer needs assistance';
 
     const result = await db.query(
       `
       INSERT INTO waiter_requests
-        (table_id, restaurant_id, message)
+        (
+          table_id,
+          restaurant_id,
+          message
+        )
       VALUES
         ($1, $2, $3)
       RETURNING *
@@ -58,38 +134,45 @@ async function callWaiter(req, res) {
       [
         table.id,
         table.restaurant_id,
-        message || 'Customer needs assistance',
+        cleanMessage ||
+          'Customer needs assistance',
       ]
     );
 
-    const request = result.rows[0];
+    const request =
+      result.rows[0];
 
-    // Notify Kitchen immediately
     emitNewWaiterRequest(
       request.restaurant_id,
       request
     );
 
-    res.status(201).json({
-      message: 'Waiter has been notified',
+    return res.status(201).json({
+      message:
+        'Waiter has been notified',
       request,
     });
-
   } catch (err) {
-    console.error('callWaiter error:', err);
+    console.error(
+      'callWaiter error:',
+      err
+    );
 
-    res.status(500).json({
-      error: 'Failed to call waiter',
+    return res.status(500).json({
+      error:
+        'Failed to call waiter',
     });
   }
 }
 
-
 /**
- * Get waiter requests for restaurant
- * Staff only
+ * Get waiter requests for restaurant.
+ * Staff only.
  */
-async function getWaiterRequests(req, res) {
+async function getWaiterRequests(
+  req,
+  res
+) {
   const requestedRestaurantId =
     Number(req.params.restaurantId);
 
@@ -97,8 +180,11 @@ async function getWaiterRequests(req, res) {
     Number(req.staff.restaurantId);
 
   if (
-    !Number.isInteger(requestedRestaurantId) ||
-    requestedRestaurantId !== staffRestaurantId
+    !Number.isInteger(
+      requestedRestaurantId
+    ) ||
+    requestedRestaurantId !==
+      staffRestaurantId
   ) {
     return res.status(403).json({
       error: 'Access denied',
@@ -120,66 +206,115 @@ async function getWaiterRequests(req, res) {
       [staffRestaurantId]
     );
 
-    res.json(result.rows);
-
+    return res.json(
+      result.rows
+    );
   } catch (err) {
-    console.error('getWaiterRequests error:', err);
+    console.error(
+      'getWaiterRequests error:',
+      err
+    );
 
-    res.status(500).json({
-      error: 'Failed to fetch waiter requests',
+    return res.status(500).json({
+      error:
+        'Failed to fetch waiter requests',
     });
   }
 }
 
-
 /**
- * Get active waiter request for a table
+ * Get active waiter request for a table.
  */
-async function getActiveWaiterRequest(req, res) {
-  const tableId = Number(req.params.tableId);
+async function getActiveWaiterRequest(
+  req,
+  res
+) {
+  const tableId =
+    Number(req.params.tableId);
 
-  if (!Number.isInteger(tableId)) {
+  const {
+    sessionToken,
+  } = req.query;
+
+  if (
+    !Number.isInteger(tableId) ||
+    !sessionToken
+  ) {
     return res.status(400).json({
-      error: 'Invalid table ID',
+      error:
+        'tableId and sessionToken are required',
     });
   }
 
   try {
+    const sessionResult =
+      await db.query(
+        `
+        SELECT id
+        FROM table_sessions
+        WHERE table_id = $1
+          AND session_token = $2
+          AND status = 'active'
+        LIMIT 1
+        `,
+        [
+          tableId,
+          sessionToken,
+        ]
+      );
+
+    if (
+      sessionResult.rows.length === 0
+    ) {
+      return res.status(403).json({
+        error:
+          'Invalid or expired table session',
+      });
+    }
+
     const result = await db.query(
       `
       SELECT *
       FROM waiter_requests
       WHERE table_id = $1
-        AND status IN ('pending', 'accepted')
+        AND status IN (
+          'pending',
+          'accepted'
+        )
       ORDER BY created_at DESC
       LIMIT 1
       `,
       [tableId]
     );
 
-    res.json({
-      request: result.rows[0] || null,
+    return res.json({
+      request:
+        result.rows[0] || null,
     });
-
   } catch (err) {
     console.error(
       'getActiveWaiterRequest error:',
       err
     );
 
-    res.status(500).json({
-      error: 'Failed to load waiter request',
+    return res.status(500).json({
+      error:
+        'Failed to load waiter request',
     });
   }
 }
 
-
 /**
- * Update waiter request status
- * Staff only
+ * Update waiter request status.
+ * Staff only.
  */
-async function updateWaiterRequestStatus(req, res) {
-  const requestId = Number(req.params.requestId);
+async function updateWaiterRequestStatus(
+  req,
+  res
+) {
+  const requestId =
+    Number(req.params.requestId);
+
   const { status } = req.body;
 
   const allowedStatuses = [
@@ -195,14 +330,27 @@ async function updateWaiterRequestStatus(req, res) {
     });
   }
 
-  if (!allowedStatuses.includes(status)) {
+  if (
+    !allowedStatuses.includes(status)
+  ) {
     return res.status(400).json({
-      error: 'Invalid waiter request status',
+      error:
+        'Invalid waiter request status',
     });
   }
 
   const staffRestaurantId =
     Number(req.staff.restaurantId);
+
+  if (
+    !Number.isInteger(
+      staffRestaurantId
+    )
+  ) {
+    return res.status(403).json({
+      error: 'Access denied',
+    });
+  }
 
   try {
     const result = await db.query(
@@ -229,33 +377,33 @@ async function updateWaiterRequestStatus(req, res) {
 
     if (result.rows.length === 0) {
       return res.status(404).json({
-        error: 'Waiter request not found',
+        error:
+          'Waiter request not found',
       });
     }
 
-    const request = result.rows[0];
+    const request =
+      result.rows[0];
 
-    // Notify Customer + Kitchen + Admin
     emitWaiterRequestStatus(
       request.restaurant_id,
       request.table_id,
       request
     );
 
-    res.json(request);
-
+    return res.json(request);
   } catch (err) {
     console.error(
       'updateWaiterRequestStatus error:',
       err
     );
 
-    res.status(500).json({
-      error: 'Failed to update waiter request',
+    return res.status(500).json({
+      error:
+        'Failed to update waiter request',
     });
   }
 }
-
 
 module.exports = {
   callWaiter,
