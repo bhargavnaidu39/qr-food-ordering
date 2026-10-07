@@ -9,6 +9,7 @@ import LoginPage from './pages/LoginPage';
 import AnalyticsPage from './pages/AnalyticsPage';
 import MenuPage from './pages/MenuPage';
 import TablesPage from './pages/TablesPage';
+import CreateAccountPage from './pages/CreateAccountPage';
 
 export default function App() {
   return (
@@ -29,6 +30,7 @@ export default function App() {
 <Route path="tables" element={<TablesPage />} />
 <Route path="payments" element={<PaymentsPage />} />
 <Route path="paid-orders" element={<PaidOrdersPage />} />
+          <Route path="create-account" element={<CreateAccountPage />} />
         </Route>
       </Routes>
     </AuthProvider>
