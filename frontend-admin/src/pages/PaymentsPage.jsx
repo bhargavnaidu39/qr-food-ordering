@@ -8,7 +8,7 @@ import { io } from 'socket.io-client';
 
 const SOCKET_URL =
   import.meta.env.VITE_SOCKET_URL ||
-  'http://localhost:5000';
+  'https://qr-food-backend-d54u.onrender.com';
 
 export default function PaymentsPage() {
   const { staff } = useAuth();
@@ -16,14 +16,18 @@ export default function PaymentsPage() {
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
 
-  // -----------------------------------------
+  // ==========================================
   // LOAD PENDING PAYMENTS
-  // -----------------------------------------
+  // ==========================================
 
   async function loadPayments() {
-    if (!staff?.restaurantId) return;
+    if (!staff?.restaurantId) {
+      return;
+    }
 
     try {
+      setLoading(true);
+
       const { data } = await getPendingPayments(
         staff.restaurantId
       );
@@ -39,16 +43,20 @@ export default function PaymentsPage() {
     }
   }
 
-  // -----------------------------------------
+  // ==========================================
   // INITIAL LOAD + SOCKET.IO
-  // -----------------------------------------
+  // ==========================================
 
   useEffect(() => {
-    if (!staff?.restaurantId) return;
+    if (!staff?.restaurantId) {
+      return;
+    }
 
     loadPayments();
 
-    const socket = io(SOCKET_URL);
+    const socket = io(SOCKET_URL, {
+      transports: ['websocket', 'polling'],
+    });
 
     socket.on('connect', () => {
       console.log(
@@ -56,29 +64,25 @@ export default function PaymentsPage() {
         socket.id
       );
 
-      // Join restaurant admin room
-      socket.emit(
-        'join:admin',
-        staff.restaurantId
-      );
-    });
+      const token =
+        localStorage.getItem('adminToken');
 
-    // -----------------------------------------
-    // PAYMENT UPDATED
-    // -----------------------------------------
+      socket.emit('join:admin', {
+        restaurantId: staff.restaurantId,
+        token,
+      });
+    });
 
     socket.on(
       'payment:updated',
       (updatedOrder) => {
-        console.log(
-          'Payment update received:',
-          updatedOrder
-        );
+        if (!updatedOrder) {
+          return;
+        }
 
         if (
           updatedOrder.payment_status === 'paid'
         ) {
-          // Remove paid order from pending payments
           setOrders((currentOrders) =>
             currentOrders.filter(
               (order) =>
@@ -90,53 +94,56 @@ export default function PaymentsPage() {
       }
     );
 
-    // -----------------------------------------
-    // CLEANUP
-    // -----------------------------------------
+    socket.on('socket:error', (error) => {
+      console.error(
+        'Admin payment socket error:',
+        error
+      );
+    });
 
     return () => {
       socket.disconnect();
     };
   }, [staff?.restaurantId]);
 
-  // -----------------------------------------
+  // ==========================================
   // MARK PAYMENT
-  // -----------------------------------------
+  // ==========================================
 
   async function handlePayment(orderId) {
-    const paymentMethod = prompt(
+    const paymentMethod = window.prompt(
       'Payment Method (Cash / Card / UPI)'
     );
 
-    if (!paymentMethod) return;
+    if (!paymentMethod?.trim()) {
+      return;
+    }
 
     try {
       await markOrderPaid(
         orderId,
-        paymentMethod
+        paymentMethod.trim()
       );
 
-      alert('Payment received.');
+      window.alert('Payment received.');
 
-      // Fallback refresh from database
       await loadPayments();
-
     } catch (err) {
       console.error(
         'Payment update failed:',
         err
       );
 
-      alert(
+      window.alert(
         err.response?.data?.error ||
-        'Failed to mark payment as paid.'
+          'Failed to mark payment as paid.'
       );
     }
   }
 
-  // -----------------------------------------
+  // ==========================================
   // LOADING
-  // -----------------------------------------
+  // ==========================================
 
   if (loading) {
     return (
@@ -146,9 +153,9 @@ export default function PaymentsPage() {
     );
   }
 
-  // -----------------------------------------
+  // ==========================================
   // UI
-  // -----------------------------------------
+  // ==========================================
 
   return (
     <div>
@@ -157,11 +164,8 @@ export default function PaymentsPage() {
       </h1>
 
       <div className="bg-white rounded-xl shadow overflow-hidden">
-
         <table className="w-full border-collapse">
-
           <thead className="bg-gray-100">
-
             <tr>
               <th className="p-3 text-left">
                 Order
@@ -179,18 +183,14 @@ export default function PaymentsPage() {
                 Action
               </th>
             </tr>
-
           </thead>
 
           <tbody>
-
             {orders.map((order) => (
-
               <tr
                 key={order.id}
                 className="border-t"
               >
-
                 <td className="p-3">
                   #{order.id}
                 </td>
@@ -200,14 +200,15 @@ export default function PaymentsPage() {
                 </td>
 
                 <td className="p-3 font-medium">
-                  ₹{Number(
+                  ₹
+                  {Number(
                     order.total_amount
                   ).toFixed(2)}
                 </td>
 
                 <td className="p-3">
-
                   <button
+                    type="button"
                     onClick={() =>
                       handlePayment(order.id)
                     }
@@ -215,32 +216,22 @@ export default function PaymentsPage() {
                   >
                     Mark Paid
                   </button>
-
                 </td>
-
               </tr>
-
             ))}
 
             {orders.length === 0 && (
-
               <tr>
-
                 <td
                   colSpan="4"
                   className="p-6 text-center text-gray-500"
                 >
                   No pending payments.
                 </td>
-
               </tr>
-
             )}
-
           </tbody>
-
         </table>
-
       </div>
     </div>
   );
