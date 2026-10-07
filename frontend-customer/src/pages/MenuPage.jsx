@@ -111,75 +111,50 @@ export default function MenuPage() {
   // LOAD CURRENT WAITER REQUEST
   // ==========================================================
 
-  useEffect(() => {
-    if (!table?.id) {
-      return;
-    }
+ useEffect(() => {
+  if (!table?.id || !table?.sessionToken) {
+    return;
+  }
 
-    let cancelled = false;
+  let cancelled = false;
 
-    const loadActiveWaiterRequest = async () => {
-      try {
-        setWaiterStatusLoading(true);
-const data =
-  await getActiveWaiterRequest(
-    table.id,
-    table.sessionToken
-  );
+  const loadActiveWaiterRequest = async () => {
+    try {
+      setWaiterStatusLoading(true);
 
-if (cancelled) {
-  return;
-}
+      const data = await getActiveWaiterRequest(
+        table.id,
+        table.sessionToken
+      );
 
-const request =
-  data.request || null;
-
-setWaiterRequest(request);
-
-if (request?.status) {
-  setWaiterMessage(
-    getWaiterStatusMessage(
-      request.status
-    )
-  );
-} else {
-  setWaiterMessage('');
-}
-        if (!response.ok) {
-          throw new Error('Failed to load waiter status');
-        }
-
-        const data = await response.json();
-
-        if (cancelled) {
-          return;
-        }
-
-        const request = data.request || null;
-
-        setWaiterRequest(request);
-
-        if (request?.status) {
-          setWaiterMessage(
-            getWaiterStatusMessage(request.status)
-          );
-        } else {
-          setWaiterMessage('');
-        }
-      } catch (err) {
-        if (!cancelled) {
-          console.error(
-            'Failed to load waiter request:',
-            err
-          );
-        }
-      } finally {
-        if (!cancelled) {
-          setWaiterStatusLoading(false);
-        }
+      if (cancelled) {
+        return;
       }
-    };
 
+      const request = data.request || null;
+
+      setWaiterRequest(request);
+
+      if (request?.status) {
+        setWaiterMessage(
+          getWaiterStatusMessage(request.status)
+        );
+      } else {
+        setWaiterMessage('');
+      }
+    } catch (err) {
+      if (!cancelled) {
+        console.error(
+          'Failed to load waiter request:',
+          err
+        );
+      }
+    } finally {
+      if (!cancelled) {
+        setWaiterStatusLoading(false);
+      }
+    }
+  };
     loadActiveWaiterRequest();
 
     return () => {
@@ -193,10 +168,10 @@ if (request?.status) {
   // SOCKET.IO
   // ==========================================================
 
-  useEffect(() => {
-    if (!table?.id) {
-      return;
-    }
+}, [
+  table?.id,
+  table?.sessionToken,
+]);
 
     // --------------------------------------------------------
     // JOIN CUSTOMER TABLE ROOM
@@ -267,7 +242,10 @@ if (request?.status) {
         handleWaiterStatus
       );
     };
-  }, [table?.id]);
+}, [
+  table?.id,
+  table?.sessionToken,
+]);
 
   // ==========================================================
   // CALL WAITER
@@ -675,7 +653,7 @@ className="
         font-medium
       "
     >
-      Delicious Food, Happy And Moments
+     Delicious Food, Happy Moments
     </p>
 
   </div>
@@ -1219,8 +1197,15 @@ className="
 // ============================================================
 
 function MenuItemCard({ item, onAdd }) {
- const imageUrl = item.image_url
-  ? `${import.meta.env.VITE_API_URL.replace('/api', '')}${item.image_url}`
+const apiBase =
+  import.meta.env.VITE_API_URL ||
+  'https://qr-food-backend-d54u.onrender.com/api';
+
+const serverBase =
+  apiBase.replace(/\/api\/?$/, '');
+
+const imageUrl = item.image_url
+  ? `${serverBase}${item.image_url}`
   : null;
   return (
     <article
