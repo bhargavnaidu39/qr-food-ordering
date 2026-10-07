@@ -62,16 +62,22 @@ CREATE TABLE menu_categories (
 );
 
 CREATE TABLE menu_items (
-  id             SERIAL PRIMARY KEY,
-  restaurant_id  INTEGER REFERENCES restaurants(id) ON DELETE CASCADE,
-  category_id    INTEGER REFERENCES menu_categories(id) ON DELETE SET NULL,
-  name           VARCHAR(120) NOT NULL,
-  description    TEXT,
-  price          NUMERIC(10,2) NOT NULL,
-  image_url      TEXT,
-  is_available   BOOLEAN DEFAULT TRUE,      -- "86'd" toggle
-  avg_prep_minutes INTEGER DEFAULT 10,       -- used for ETA estimates
-  station        VARCHAR(50)                 -- e.g. 'grill', 'drinks', 'dessert'
+  id                SERIAL PRIMARY KEY,
+  restaurant_id     INTEGER NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
+  category_id       INTEGER REFERENCES menu_categories(id) ON DELETE SET NULL,
+  name              VARCHAR(120) NOT NULL,
+  description       TEXT,
+  price             NUMERIC(10,2) NOT NULL,
+  image_url         TEXT,
+  is_available      BOOLEAN DEFAULT TRUE,
+  avg_prep_minutes  INTEGER DEFAULT 10,
+  station           VARCHAR(50),
+
+  CONSTRAINT menu_item_price_check
+    CHECK (price >= 0),
+
+  CONSTRAINT menu_item_prep_time_check
+    CHECK (avg_prep_minutes >= 0)
 );
 
 -- ------------------------------------------------------------
@@ -88,35 +94,79 @@ CREATE TABLE staff (
 -- ------------------------------------------------------------
 CREATE TABLE orders (
   id             SERIAL PRIMARY KEY,
-  restaurant_id  INTEGER REFERENCES restaurants(id) ON DELETE CASCADE,
-  table_id       INTEGER REFERENCES tables(id),
-  session_id INTEGER REFERENCES table_sessions(id),
-status order_status NOT NULL DEFAULT 'placed',
+  restaurant_id  INTEGER NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
+  table_id       INTEGER REFERENCES tables(id) ON DELETE SET NULL,
+  session_id     INTEGER REFERENCES table_sessions(id) ON DELETE SET NULL,
+  status         order_status NOT NULL DEFAULT 'placed',
   total_amount   NUMERIC(10,2) NOT NULL DEFAULT 0,
   special_notes  TEXT,
   created_at     TIMESTAMP DEFAULT NOW(),
   updated_at     TIMESTAMP DEFAULT NOW(),
   accepted_at    TIMESTAMP,
   ready_at       TIMESTAMP,
-  served_at      TIMESTAMP
-);
+  served_at      TIMESTAMP,
 
+  payment_status VARCHAR(20) NOT NULL DEFAULT 'pending',
+  payment_method VARCHAR(30),
+  paid_at        TIMESTAMP,
+
+  CONSTRAINT payment_status_check
+    CHECK (payment_status IN ('pending', 'paid', 'failed', 'refunded'))
+);
+CREATE TABLE waiter_requests (
+  id             SERIAL PRIMARY KEY,
+  table_id       INTEGER NOT NULL REFERENCES tables(id) ON DELETE CASCADE,
+  restaurant_id  INTEGER NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
+  message        TEXT,
+  status         VARCHAR(20) NOT NULL DEFAULT 'pending',
+  created_at     TIMESTAMP DEFAULT NOW(),
+  completed_at   TIMESTAMP,
+
+  CONSTRAINT waiter_request_status_check
+    CHECK (status IN ('pending', 'accepted', 'rejected', 'completed'))
+);
 CREATE TABLE order_items (
   id             SERIAL PRIMARY KEY,
-  order_id       INTEGER REFERENCES orders(id) ON DELETE CASCADE,
-  menu_item_id   INTEGER REFERENCES menu_items(id),
+  order_id       INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+  menu_item_id   INTEGER REFERENCES menu_items(id) ON DELETE SET NULL,
   quantity       INTEGER NOT NULL DEFAULT 1,
-  unit_price     NUMERIC(10,2) NOT NULL,       -- snapshot at order time
-  notes          TEXT,                          -- "no onions", etc.
-  item_status    item_status NOT NULL DEFAULT 'pending'
+  unit_price     NUMERIC(10,2) NOT NULL,
+  notes          TEXT,
+  item_status    item_status NOT NULL DEFAULT 'pending',
+
+  CONSTRAINT order_item_quantity_check
+    CHECK (quantity > 0),
+
+  CONSTRAINT order_item_price_check
+    CHECK (unit_price >= 0)
 );
 
 -- ------------------------------------------------------------
--- Indexes for the hot paths: kitchen dashboard queries + table lookups
-CREATE INDEX idx_orders_restaurant_status ON orders(restaurant_id, status);
-CREATE INDEX idx_order_items_order ON order_items(order_id);
-CREATE INDEX idx_tables_qr_token ON tables(qr_token);
+-- Indexes for fast queries
 
+CREATE INDEX idx_orders_restaurant_status
+ON orders(restaurant_id, status);
+
+CREATE INDEX idx_order_items_order
+ON order_items(order_id);
+
+CREATE INDEX idx_tables_qr_token
+ON tables(qr_token);
+
+CREATE INDEX idx_waiter_requests_restaurant
+ON waiter_requests(restaurant_id, status);
+
+CREATE INDEX idx_waiter_requests_table
+ON waiter_requests(table_id, status);
+
+CREATE INDEX idx_menu_items_restaurant
+ON menu_items(restaurant_id);
+
+CREATE INDEX idx_menu_items_category
+ON menu_items(category_id);
+
+CREATE INDEX idx_menu_items_available
+ON menu_items(restaurant_id, is_available);
 -- ------------------------------------------------------------
 -- Trigger: keep orders.updated_at fresh on any change
 CREATE OR REPLACE FUNCTION set_updated_at()
