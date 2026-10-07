@@ -121,10 +121,30 @@ export default function MenuPage() {
     const loadActiveWaiterRequest = async () => {
       try {
         setWaiterStatusLoading(true);
+const data =
+  await getActiveWaiterRequest(
+    table.id,
+    table.sessionToken
+  );
 
-        const response = await fetch(
-  `${import.meta.env.VITE_API_URL}/waiter-requests/table/${table.id}/active`
-)
+if (cancelled) {
+  return;
+}
+
+const request =
+  data.request || null;
+
+setWaiterRequest(request);
+
+if (request?.status) {
+  setWaiterMessage(
+    getWaiterStatusMessage(
+      request.status
+    )
+  );
+} else {
+  setWaiterMessage('');
+}
         if (!response.ok) {
           throw new Error('Failed to load waiter status');
         }
@@ -165,8 +185,10 @@ export default function MenuPage() {
     return () => {
       cancelled = true;
     };
-  }, [table?.id]);
-
+  }, [
+  table?.id,
+  table?.sessionToken,
+]);
   // ==========================================================
   // SOCKET.IO
   // ==========================================================
