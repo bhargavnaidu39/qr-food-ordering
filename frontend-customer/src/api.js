@@ -4,59 +4,75 @@ const API_BASE =
   import.meta.env.VITE_API_URL ||
   'https://qr-food-backend-d54u.onrender.com/api';
 
-const axiosInstance = axios.create({
+const api = axios.create({
   baseURL: API_BASE,
   headers: {
     'Content-Type': 'application/json',
   },
 });
 
-// Resolve QR / table
-export const resolveTable = (token) => {
-  return axiosInstance.get(
-    `/tables/resolve/${token}`
+// --------------------------------------------------
+// TABLE / QR
+// --------------------------------------------------
+
+export const resolveTable = (token) =>
+  api.get(`/tables/resolve/${token}`);
+
+
+// --------------------------------------------------
+// MENU
+// --------------------------------------------------
+
+export const getPublicMenu = (restaurantId) =>
+  api.get(`/menu/restaurant/${restaurantId}/public`);
+
+
+// --------------------------------------------------
+// ORDERS
+// --------------------------------------------------
+
+export const placeOrder = (data) =>
+  api.post('/orders', data);
+
+
+export const getOrder = (orderId, sessionToken) =>
+  api.get(`/orders/${orderId}`, {
+    params: {
+      sessionToken,
+    },
+  });
+
+
+export const getOrderBill = (orderId, sessionToken) =>
+  api.get(`/orders/${orderId}/bill`, {
+    params: {
+      sessionToken,
+    },
+  });
+
+
+// --------------------------------------------------
+// CANCEL ORDER
+// --------------------------------------------------
+
+export const cancelOrder = (
+  orderId,
+  sessionToken
+) =>
+  api.patch(
+    `/orders/${orderId}/cancel`,
+    {
+      sessionToken,
+    }
   );
-};
 
-// Public menu
-export const getPublicMenu = (restaurantId) => {
-  return axiosInstance.get(
-    `/menu/restaurant/${restaurantId}/public`
-  );
-};
 
-// Call waiter
-export const callWaiter = async (data) => {
-  const response = await axiosInstance.post(
-    '/waiter-requests',
-    data
-  );
+// --------------------------------------------------
+// WAITER
+// --------------------------------------------------
 
-  return response.data;
-};
+export const callWaiter = (data) =>
+  api.post('/waiter-requests', data);
 
-// Get active waiter request
-export const getActiveWaiterRequest = async (
-  tableId
-) => {
-  const response = await axiosInstance.get(
-    `/waiter-requests/table/${tableId}/active`
-  );
 
-  return response.data;
-};
-
-// Update waiter request status
-export const updateWaiterRequestStatus = async (
-  requestId,
-  status
-) => {
-  const response = await axiosInstance.patch(
-    `/waiter-requests/${requestId}/status`,
-    { status }
-  );
-
-  return response.data;
-};
-
-export default axiosInstance;
+export default api;
