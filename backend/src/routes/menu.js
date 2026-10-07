@@ -15,6 +15,7 @@ router.get(
 router.get(
   '/restaurant/:restaurantId/full',
   requireAuth,
+  requireRole('admin'),
   menuController.getFullMenu
 );
 
