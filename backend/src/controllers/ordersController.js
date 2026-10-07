@@ -457,9 +457,6 @@ async function getOrderBill(req, res) {
   }
 
   try {
-    // -------------------------------------------------------
-    // Order details
-    // -------------------------------------------------------
     const orderResult = await db.query(
       `
       SELECT
@@ -473,37 +470,26 @@ async function getOrderBill(req, res) {
         t.table_number,
         r.name AS restaurant_name
       FROM orders o
-      JOIN tables t
-        ON o.table_id = t.id
-      JOIN restaurants r
-        ON o.restaurant_id = r.id
-      JOIN table_sessions ts
-        ON ts.id = o.session_id
-      
-        ON o.restaurant_id = r.id
+      JOIN tables t ON o.table_id = t.id
+      JOIN restaurants r ON o.restaurant_id = r.id
+      JOIN table_sessions ts ON ts.id = o.session_id
       WHERE o.id = $1
+        AND ts.session_token = $2
+        AND ts.status IN ('active', 'closed')
+      LIMIT 1
       `,
       [orderId, sessionToken]
     );
 
     if (orderResult.rows.length === 0) {
-      return res.status(404).json({
-        error: 'Order not found',
-      });
+      return res.status(404).json({ error: 'Order not found' });
     }
 
-    // -------------------------------------------------------
-    // Order items
-    // -------------------------------------------------------
     const itemsResult = await db.query(
       `
-      SELECT
-        mi.name,
-        oi.quantity,
-        oi.unit_price
+      SELECT mi.name, oi.quantity, oi.unit_price
       FROM order_items oi
-      JOIN menu_items mi
-        ON mi.id = oi.menu_item_id
+      JOIN menu_items mi ON mi.id = oi.menu_item_id
       WHERE oi.order_id = $1
       ORDER BY mi.name
       `,
@@ -514,16 +500,9 @@ async function getOrderBill(req, res) {
       order: orderResult.rows[0],
       items: itemsResult.rows,
     });
-
   } catch (err) {
-    console.error(
-      'getOrderBill error:',
-      err
-    );
-
-    res.status(500).json({
-      error: 'Failed to fetch bill',
-    });
+    console.error('getOrderBill error:', err);
+    res.status(500).json({ error: 'Failed to fetch bill' });
   }
 }
 
