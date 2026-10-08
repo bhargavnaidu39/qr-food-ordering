@@ -55,7 +55,7 @@ async function createTable(req, res) {
     }
 
     const orderingUrl =
-      `${customerUrl.replace(/\/$/, '')}/order/${qrToken}`;
+      `${customerUrl.replace(/\/$/, '')}/#/order/${qrToken}`;
 
     const qrDataUrl =
       await QRCode.toDataURL(orderingUrl);
