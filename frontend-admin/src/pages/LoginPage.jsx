@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { Link } from 'react-router-dom';
 
 export default function LoginPage() {
   const { login } = useAuth();
@@ -299,6 +300,12 @@ export default function LoginPage() {
               {error}
             </p>
           )}
+
+          <div className="text-center pt-1">
+            <Link to="/setup-admin" className="text-sm font-medium text-purple-600 hover:text-purple-700 hover:underline">
+              First time here? Create the first Admin account
+            </Link>
+          </div>
 
           {/* Login Button */}
           <button
