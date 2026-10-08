@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { updateOrderStatus, updateItemStatus } from '../api';
 
 const NEXT_STATUS = {
@@ -40,24 +41,50 @@ function minutesAgo(timestamp) {
 }
 
 export default function OrderCard({ order }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
   const elapsed = minutesAgo(order.created_at);
   const isLate = elapsed >= 15 && order.status !== 'ready';
 
   async function handleAdvanceOrder() {
     const next = NEXT_STATUS[order.status];
     if (!next) return;
-    await updateOrderStatus(order.id, next);
+    try {
+      setBusy(true);
+      setError('');
+      await updateOrderStatus(order.id, next);
+    } catch (err) {
+      setError(err?.response?.data?.error || 'Unable to update order status.');
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function handleCancel() {
     if (!confirm(`Cancel order #${order.id}?`)) return;
-    await updateOrderStatus(order.id, 'cancelled');
+    try {
+      setBusy(true);
+      setError('');
+      await updateOrderStatus(order.id, 'cancelled');
+    } catch (err) {
+      setError(err?.response?.data?.error || 'Unable to cancel order.');
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function handleItemToggle(item) {
     const next = NEXT_ITEM_STATUS[item.item_status];
     if (!next) return;
-    await updateItemStatus(item.id, next);
+    try {
+      setBusy(true);
+      setError('');
+      await updateItemStatus(item.id, next);
+    } catch (err) {
+      setError(err?.response?.data?.error || 'Unable to update item status.');
+    } finally {
+      setBusy(false);
+    }
   }
 
   return (
@@ -68,7 +95,7 @@ export default function OrderCard({ order }) {
       <div className="flex justify-between items-start">
         <div>
           <h3 className="font-semibold">Order #{order.id}</h3>
-          <p className="text-sm text-gray-500">Table {order.table_id}</p>
+          <p className="text-sm text-gray-500">Table {order.table_number || order.table_id}</p>
         </div>
         <div className="text-right">
           <span
@@ -91,6 +118,7 @@ export default function OrderCard({ order }) {
             </span>
             <button
               onClick={() => handleItemToggle(item)}
+                  disabled={busy}
               className={`text-xs px-2 py-0.5 rounded-full border
                 ${item.item_status === 'ready'
                   ? 'bg-green-100 text-green-700 border-green-300'
@@ -114,6 +142,7 @@ export default function OrderCard({ order }) {
         {NEXT_STATUS[order.status] && (
           <button
             onClick={handleAdvanceOrder}
+          disabled={busy}
             className="flex-1 bg-black text-white rounded-lg py-2 text-sm font-medium"
           >
             {NEXT_LABEL[order.status]}
@@ -121,6 +150,7 @@ export default function OrderCard({ order }) {
         )}
         <button
           onClick={handleCancel}
+          disabled={busy}
           className="px-3 py-2 text-sm text-red-600 border border-red-200 rounded-lg"
         >
           Cancel
