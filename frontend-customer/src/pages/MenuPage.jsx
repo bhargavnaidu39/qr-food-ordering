@@ -5,7 +5,10 @@ import {
   getActiveWaiterRequest,
 } from '../services/api';
 import { useParams, useNavigate } from 'react-router-dom';
-import { resolveTable, getPublicMenu } from '../api';
+import {
+  resolveTable,
+  getPublicMenu,
+} from '../api';
 import { useCart } from '../context/CartContext';
 
 export default function MenuPage() {
@@ -41,47 +44,134 @@ export default function MenuPage() {
   // ==========================================================
 
   useEffect(() => {
+    let cancelled = false;
+
     async function load() {
+      if (!token) {
+        setLoading(false);
+        setError('This QR code is missing a table token.');
+        return;
+      }
+
       try {
         setLoading(true);
         setError(null);
+        setTable(null);
+        setMenu([]);
 
-        // Resolve QR / table
-        const { data: tableData } = await resolveTable(token);
+        // Step 1: Resolve QR token to table + restaurant.
+        let tableData;
+
+        try {
+          const response = await resolveTable(token);
+          tableData = response.data;
+        } catch (err) {
+          if (cancelled) return;
+
+          console.error('QR/table resolution failed:', err);
+
+          const status = err.response?.status;
+
+          if (status === 404) {
+            setError(
+              'This QR code is invalid or the table is inactive. Please ask staff for help.'
+            );
+          } else if (status === 409) {
+            setError(
+              err.response?.data?.message ||
+                'This table is currently occupied by another customer. Please wait until the current order is completed.'
+            );
+          } else if (!err.response) {
+            setError(
+              'Unable to connect to the food-ordering server. Please check the connection and try again.'
+            );
+          } else {
+            setError(
+              err.response?.data?.error ||
+                'Unable to open this table. Please scan the QR code again.'
+            );
+          }
+
+          return;
+        }
+
+        if (cancelled) return;
+
+        if (
+          !tableData ||
+          !Number.isInteger(Number(tableData.restaurant_id))
+        ) {
+          console.error('Invalid table response:', tableData);
+          setError(
+            'The QR code returned invalid restaurant information. Please generate a new QR code.'
+          );
+          return;
+        }
 
         setTable(tableData);
 
-        // Load public restaurant menu
-        const { data: menuData } = await getPublicMenu(
-          tableData.restaurant_id
-        );
+        // Step 2: Load the public menu for this restaurant.
+        try {
+          const response = await getPublicMenu(
+            Number(tableData.restaurant_id)
+          );
 
-        setMenu(menuData || []);
-      } catch (err) {
-        console.error('Menu loading error:', err);
+          if (cancelled) return;
 
-        if (err.response?.status === 409) {
-          setError(
-            err.response?.data?.message ||
-              'This table is currently occupied by another customer. Please wait until the current order is completed.'
-          );
-        } else if (err.response?.status === 404) {
-          setError(
-            'This QR code is invalid or the table is inactive. Please ask staff for help.'
-          );
-        } else {
-          setError(
-            'Something went wrong loading the menu. Please try again.'
-          );
+          const menuData = response.data;
+
+          if (!Array.isArray(menuData)) {
+            console.error('Invalid menu response:', menuData);
+            setError(
+              'The restaurant menu returned an invalid response. Please try again.'
+            );
+            return;
+          }
+
+          setMenu(menuData);
+        } catch (err) {
+          if (cancelled) return;
+
+          console.error('Public menu request failed:', err);
+
+          const status = err.response?.status;
+
+          if (status === 404) {
+            setError(
+              'The restaurant menu could not be found. Please ask staff to check the menu setup.'
+            );
+          } else if (!err.response) {
+            setError(
+              'Unable to connect to the menu server. Please check your internet connection and try again.'
+            );
+          } else {
+            setError(
+              err.response?.data?.error ||
+                'Unable to load the restaurant menu. Please try again.'
+            );
+          }
         }
+      } catch (err) {
+        if (cancelled) return;
+
+        console.error('Unexpected menu page error:', err);
+
+        setError(
+          err.response?.data?.error ||
+            'Something went wrong while loading the menu. Please try again.'
+        );
       } finally {
-        setLoading(false);
+        if (!cancelled) {
+          setLoading(false);
+        }
       }
     }
 
-    if (token) {
-      load();
-    }
+    load();
+
+    return () => {
+      cancelled = true;
+    };
   }, [token]);
 
   // ==========================================================
