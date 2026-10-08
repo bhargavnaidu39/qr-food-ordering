@@ -14,7 +14,7 @@ const API_BASE =
   'https://qr-food-backend-d54u.onrender.com/api';
 
 const SERVER_BASE =
-  API_BASE.replace(/\/api$/, '');
+  API_BASE.replace(/\/api\/?$/, '').replace(/\/$/, '');
 
 const emptyForm = {
   name: '',
