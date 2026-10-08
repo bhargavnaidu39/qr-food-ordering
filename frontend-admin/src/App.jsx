@@ -10,12 +10,14 @@ import AnalyticsPage from './pages/AnalyticsPage';
 import MenuPage from './pages/MenuPage';
 import TablesPage from './pages/TablesPage';
 import CreateAccountPage from './pages/CreateAccountPage';
+import SetupAdminPage from './pages/SetupAdminPage';
 
 export default function App() {
   return (
     <AuthProvider>
       <Routes>
         <Route path="/login" element={<LoginPage />} />
+        <Route path="/setup-admin" element={<SetupAdminPage />} />
         <Route
           path="/"
           element={
