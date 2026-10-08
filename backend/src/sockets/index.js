@@ -37,9 +37,7 @@ function initSockets(io) {
 
         if (
           Number(decoded.restaurantId) !== restaurantId ||
-          !['admin', 'kitchen', 'waiter'].includes(
-            decoded.role
-          )
+          !['admin', 'kitchen'].includes(decoded.role)
         ) {
           return socket.emit('socket:error', {
             error: 'Access denied',
@@ -51,6 +49,49 @@ function initSockets(io) {
         console.log(
           `Socket ${socket.id} joined kitchen:${restaurantId}`
         );
+
+    // ======================================================
+    // JOIN WAITER ROOM
+    // ======================================================
+
+    socket.on('join:waiter', (payload) => {
+      try {
+        const token = payload?.token;
+        const restaurantId = Number(payload?.restaurantId);
+
+        if (!token || !Number.isInteger(restaurantId)) {
+          return socket.emit('socket:error', {
+            error: 'Invalid staff session',
+          });
+        }
+
+        const decoded = jwt.verify(token, process.env.JWT_SECRET);
+
+        if (
+          Number(decoded.restaurantId) !== restaurantId ||
+          decoded.role !== 'waiter'
+        ) {
+          return socket.emit('socket:error', {
+            error: 'Access denied',
+          });
+        }
+
+        socket.join(`waiter:${restaurantId}`);
+
+        console.log(
+          `Socket ${socket.id} joined waiter:${restaurantId}`
+        );
+      } catch (err) {
+        console.error(
+          'join:waiter error:',
+          err.message
+        );
+
+        socket.emit('socket:error', {
+          error: 'Invalid staff session',
+        });
+      }
+    });
       } catch (err) {
         console.error(
           'join:kitchen error:',
@@ -198,7 +239,7 @@ function emitNewWaiterRequest(
   }
 
   ioInstance
-    .to(`kitchen:${restaurantId}`)
+    .to(`waiter:${restaurantId}`)
     .emit(
       'waiter:new-request',
       request
@@ -218,9 +259,9 @@ function emitWaiterRequestStatus(
     return;
   }
 
-  // Kitchen
+  // Waiters
   ioInstance
-    .to(`kitchen:${restaurantId}`)
+    .to(`waiter:${restaurantId}`)
     .emit(
       'waiter:status',
       request
