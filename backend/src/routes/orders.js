@@ -42,6 +42,7 @@ router.patch(
 router.get(
   '/restaurant/:restaurantId/active',
   requireAuth,
+  requireRole('admin', 'kitchen'),
   ordersController.getActiveOrders
 );
 
