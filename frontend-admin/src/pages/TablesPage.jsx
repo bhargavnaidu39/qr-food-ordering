@@ -191,7 +191,7 @@ export default function TablesPage() {
         CUSTOMER_URL.replace(/\/$/, '');
 
       const orderingUrl =
-        `${customerUrl}/order/${table.qr_token}`;
+        `${customerUrl}/#/order/${table.qr_token}`;
 
       const qrDataUrl =
         await QRCode.toDataURL(
