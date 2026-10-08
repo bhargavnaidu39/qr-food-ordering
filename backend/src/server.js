@@ -27,6 +27,11 @@ const allowedOrigins = [
   process.env.FRONTEND_KITCHEN_URL,
   process.env.FRONTEND_ADMIN_URL,
 
+  // Current production customer frontend. Keep this explicit so
+  // customer QR/menu requests are accepted even if the Render
+  // FRONTEND_CUSTOMER_URL variable is missing or stale.
+  'https://qr-food-ordering-qnii.onrender.com',
+
   // Production Render frontend.
   // Keep this explicit so the admin setup/login flow still works
   // even if FRONTEND_ADMIN_URL was not added to Render yet.
