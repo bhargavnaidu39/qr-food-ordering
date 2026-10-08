@@ -8,9 +8,10 @@ import {
   toggleTableStatus,
 } from '../api';
 
-const CUSTOMER_URL =
+const CUSTOMER_URL = (
   import.meta.env.VITE_CUSTOMER_URL ||
-  'https://qr-food-customer.onrender.com';
+  'https://qr-food-customer.onrender.com'
+).replace(/\/$/, '');
 
 export default function TablesPage() {
   const { staff } = useAuth();
