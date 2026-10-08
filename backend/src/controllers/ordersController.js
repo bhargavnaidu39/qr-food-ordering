@@ -431,9 +431,13 @@ async function getActiveOrders(
     const ordersResult =
       await db.query(
         `
-        SELECT *
-        FROM orders
-        WHERE restaurant_id = $1
+        SELECT
+          o.*,
+          t.table_number
+        FROM orders o
+        JOIN tables t
+          ON t.id = o.table_id
+        WHERE o.restaurant_id = $1
           AND status NOT IN (
             'served',
             'cancelled'
