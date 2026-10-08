@@ -112,9 +112,10 @@ async function setupInitialAdmin(req, res) {
     });
   }
 
-  const client = await db.getClient();
+  let client;
 
   try {
+    client = await db.getClient();
     await client.query('BEGIN');
 
     const existingStaff = await client.query(
@@ -154,7 +155,14 @@ async function setupInitialAdmin(req, res) {
       admin: staffResult.rows[0],
     });
   } catch (err) {
-    await client.query('ROLLBACK');
+    if (client) {
+      try {
+        await client.query('ROLLBACK');
+      } catch (rollbackError) {
+        console.error('initial admin rollback error:', rollbackError);
+      }
+    }
+
     console.error('initial admin setup error:', err);
 
     if (err.code === '23505') {
