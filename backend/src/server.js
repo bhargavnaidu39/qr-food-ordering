@@ -32,6 +32,9 @@ const allowedOrigins = [
   // FRONTEND_CUSTOMER_URL variable is missing or stale.
   'https://qr-food-ordering-qnii.onrender.com',
 
+  // Current deployed customer frontend URL.
+  'https://qr-food-customer.onrender.com',
+
   // Production Render frontend.
   // Keep this explicit so the admin setup/login flow still works
   // even if FRONTEND_ADMIN_URL was not added to Render yet.
