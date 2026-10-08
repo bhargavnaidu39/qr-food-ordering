@@ -59,6 +59,9 @@ export const login = (email, password) =>
 export const createStaffAccount = (payload) =>
   api.post('/auth/register', payload);
 
+export const setupInitialAdmin = (payload) =>
+  api.post('/auth/setup-initial-admin', payload);
+
 // ==========================================
 // MENU
 // ==========================================
