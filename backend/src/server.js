@@ -38,7 +38,7 @@ const allowedOrigins = [
   'https://qr-food-admin.onrender.com',
 ]
   .filter(Boolean)
-  .map((origin) => origin.replace(/\/$/, ''));
+  .map((origin) => String(origin).trim().replace(/\/$/, ''));
 
 console.log('Allowed Origins:', allowedOrigins);
 
