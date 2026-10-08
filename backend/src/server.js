@@ -26,6 +26,11 @@ const allowedOrigins = [
   process.env.FRONTEND_CUSTOMER_URL,
   process.env.FRONTEND_KITCHEN_URL,
   process.env.FRONTEND_ADMIN_URL,
+
+  // Production Render frontend.
+  // Keep this explicit so the admin setup/login flow still works
+  // even if FRONTEND_ADMIN_URL was not added to Render yet.
+  'https://qr-food-admin.onrender.com',
 ]
   .filter(Boolean)
   .map((origin) => origin.replace(/\/$/, ''));
