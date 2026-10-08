@@ -158,6 +158,8 @@ function emitItemStatusChange(restaurantId, order) {
   if (order.table_id) {
     ioInstance.to(`table:${order.table_id}`).emit('order:item-status', order);
   }
+
+  ioInstance.to(`kitchen:${restaurantId}`).emit('order:item-status', order);
 }
 
 function emitPaymentUpdate(restaurantId, order) {
