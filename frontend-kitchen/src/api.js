@@ -1,8 +1,13 @@
 import axios from 'axios';
 
-const API_BASE =
+const configuredApiBase = (
   import.meta.env.VITE_API_URL ||
-  'https://qr-food-backend-d54u.onrender.com/api';
+  'https://qr-food-backend-d54u.onrender.com/api'
+).replace(/\/+$/, '');
+
+const API_BASE = configuredApiBase.endsWith('/api')
+  ? configuredApiBase
+  : `${configuredApiBase}/api`;
 
 const api = axios.create({
   baseURL: API_BASE,
