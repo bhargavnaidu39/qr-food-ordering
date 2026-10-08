@@ -163,7 +163,11 @@ async function setupInitialAdmin(req, res) {
       }
     }
 
-    console.error('initial admin setup error:', err);
+    console.error('initial admin setup error:', {
+      code: err.code,
+      message: err.message,
+      detail: err.detail,
+    });
 
     if (err.code === '23505') {
       return res.status(409).json({
@@ -171,8 +175,26 @@ async function setupInitialAdmin(req, res) {
       });
     }
 
+    if (err.code === '42P01') {
+      return res.status(500).json({
+        error: 'Database schema is not initialized. Please run backend/src/config/schema.sql on the Render PostgreSQL database.',
+      });
+    }
+
+    if (err.code === '3D000' || err.code === 'ECONNREFUSED' || err.code === 'ENOTFOUND') {
+      return res.status(503).json({
+        error: 'Backend cannot connect to the PostgreSQL database. Check the Render DATABASE_URL.',
+      });
+    }
+
+    if (err.code === '42703' || err.code === '42804' || err.code === '22P02') {
+      return res.status(500).json({
+        error: 'Database schema does not match the application. Please update the Render PostgreSQL schema.',
+      });
+    }
+
     res.status(500).json({
-      error: 'Initial admin setup failed',
+      error: 'Initial admin setup failed because of a database error. Please check the backend database configuration.',
     });
   } finally {
     if (client) {
