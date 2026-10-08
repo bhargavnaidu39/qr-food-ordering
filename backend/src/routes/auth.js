@@ -3,6 +3,7 @@ const router = express.Router();
 const authController = require('../controllers/authController');
 
 router.post('/login', authController.login);
-router.post('/register', authController.register); // lock this down/remove in production
+router.post('/register', authController.register);
+router.post('/setup-initial-admin', authController.setupInitialAdmin);
 
 module.exports = router;
