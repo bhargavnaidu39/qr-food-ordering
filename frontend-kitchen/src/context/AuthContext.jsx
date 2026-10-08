@@ -12,11 +12,11 @@ export function AuthProvider({ children }) {
   async function login(email, password) {
     const { data } = await apiLogin(email, password);
 
-    if (data.staff.role !== 'kitchen') {
+    if (!['kitchen', 'waiter'].includes(data.staff.role)) {
       throw {
         response: {
           data: {
-            error: 'This account does not have Kitchen access. Please use a Kitchen staff account created by the Admin.',
+            error: 'Only Kitchen and Waiter staff accounts can access this dashboard.',
           },
         },
       };
