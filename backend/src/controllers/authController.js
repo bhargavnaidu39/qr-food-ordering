@@ -175,7 +175,9 @@ async function setupInitialAdmin(req, res) {
       error: 'Initial admin setup failed',
     });
   } finally {
-    client.release();
+    if (client) {
+      client.release();
+    }
   }
 }
 
