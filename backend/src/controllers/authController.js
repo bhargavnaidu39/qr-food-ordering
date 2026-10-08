@@ -3,36 +3,82 @@ const jwt = require('jsonwebtoken');
 const db = require('../config/db');
 
 async function login(req, res) {
-  const { email, password } = req.body;
-  if (!email || !password) {
-    return res.status(400).json({ error: 'Email and password are required' });
+  const rawEmail = req.body?.email;
+  const password = req.body?.password;
+
+  if (!rawEmail || !password) {
+    return res.status(400).json({
+      error: 'Email and password are required',
+    });
   }
 
+  const email = String(rawEmail).trim().toLowerCase();
+
   try {
-    const result = await db.query('SELECT * FROM staff WHERE email = $1', [email]);
+    const result = await db.query(
+      'SELECT * FROM staff WHERE LOWER(email) = $1',
+      [email]
+    );
+
     if (result.rows.length === 0) {
-      return res.status(401).json({ error: 'Invalid credentials' });
+      return res.status(401).json({
+        error: 'Invalid email or password',
+      });
     }
 
     const staff = result.rows[0];
-    const validPassword = await bcrypt.compare(password, staff.password_hash);
+    const validPassword = await bcrypt.compare(
+      String(password),
+      staff.password_hash
+    );
+
     if (!validPassword) {
-      return res.status(401).json({ error: 'Invalid credentials' });
+      return res.status(401).json({
+        error: 'Invalid email or password',
+      });
+    }
+
+    if (!process.env.JWT_SECRET) {
+      console.error('login error: JWT_SECRET is not configured');
+      return res.status(500).json({
+        error: 'Server authentication is not configured',
+      });
     }
 
     const token = jwt.sign(
-      { id: staff.id, restaurantId: staff.restaurant_id, role: staff.role },
+      {
+        id: staff.id,
+        restaurantId: staff.restaurant_id,
+        role: staff.role,
+      },
       process.env.JWT_SECRET,
       { expiresIn: '12h' }
     );
 
-    res.json({
+    return res.json({
       token,
-      staff: { id: staff.id, name: staff.name, role: staff.role, restaurantId: staff.restaurant_id },
+      staff: {
+        id: staff.id,
+        name: staff.name,
+        role: staff.role,
+        restaurantId: staff.restaurant_id,
+      },
     });
   } catch (err) {
-    console.error('login error:', err);
-    res.status(500).json({ error: 'Login failed' });
+    console.error('login error:', {
+      code: err.code,
+      message: err.message,
+    });
+
+    if (err.code === '42P01') {
+      return res.status(500).json({
+        error: 'Staff database table is not available',
+      });
+    }
+
+    return res.status(500).json({
+      error: 'Login failed because the backend could not complete the authentication request',
+    });
   }
 }
 
