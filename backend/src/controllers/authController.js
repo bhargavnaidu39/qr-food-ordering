@@ -53,7 +53,22 @@ async function register(req, res) {
 
   if (!name || !email || !password) {
     return res.status(400).json({
-      error: 'restaurantId, name, email and password are required',
+      error: 'Name, email and password are required',
+    });
+  }
+
+  if (String(password).length < 6) {
+    return res.status(400).json({
+      error: 'Password must be at least 6 characters',
+    });
+  }
+
+  const normalizedEmail = String(email).trim().toLowerCase();
+  const normalizedName = String(name).trim();
+
+  if (!normalizedName || !normalizedEmail) {
+    return res.status(400).json({
+      error: 'Name and email cannot be empty',
     });
   }
 
@@ -65,7 +80,7 @@ async function register(req, res) {
         (restaurant_id, name, email, password_hash, role)
        VALUES ($1, $2, $3, $4, $5)
        RETURNING id, name, email, role`,
-      [restaurantId, name, email, hash, staffRole]
+      [restaurantId, normalizedName, normalizedEmail, hash, staffRole]
     );
 
     res.status(201).json(result.rows[0]);
