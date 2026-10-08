@@ -11,6 +11,17 @@ export function AuthProvider({ children }) {
 
   async function login(email, password) {
     const { data } = await apiLogin(email, password);
+
+    if (data.staff.role !== 'kitchen') {
+      throw {
+        response: {
+          data: {
+            error: 'This account does not have Kitchen access. Please use a Kitchen staff account created by the Admin.',
+          },
+        },
+      };
+    }
+
     localStorage.setItem('staffToken', data.token);
     localStorage.setItem('staffInfo', JSON.stringify(data.staff));
     setStaff(data.staff);
