@@ -1,18 +1,26 @@
 import { useEffect, useState } from 'react';
+import { io } from 'socket.io-client';
 
 import { useAuth } from '../context/AuthContext';
 import { useKitchenOrders } from '../hooks/useKitchenOrders';
 import OrderCard from '../components/OrderCard';
 import api from '../api';
 
+const SOCKET_URL =
+  import.meta.env.VITE_SOCKET_URL ||
+  'https://qr-food-backend-d54u.onrender.com';
+
 export default function DashboardPage() {
   const { staff, logout } = useAuth();
+
+  const isKitchen = staff?.role === 'kitchen';
+  const isWaiter = staff?.role === 'waiter';
 
   const {
     orders,
     connected,
   } = useKitchenOrders(
-    staff?.restaurantId
+    isKitchen ? staff?.restaurantId : null
   );
 
   const [waiterRequests, setWaiterRequests] =
@@ -159,12 +167,90 @@ export default function DashboardPage() {
   // --------------------------------------------------
 
   useEffect(() => {
-    if (!staff?.restaurantId) {
+    if (!isWaiter || !staff?.restaurantId) {
       return;
     }
 
     fetchWaiterRequests();
-  }, [staff?.restaurantId]);
+
+    const interval = window.setInterval(
+      fetchWaiterRequests,
+      5000
+    );
+
+    return () => {
+      window.clearInterval(interval);
+    };
+  }, [isWaiter, staff?.restaurantId]);
+
+  // Waiters receive new requests in real time.
+  useEffect(() => {
+    if (!isWaiter || !staff?.restaurantId) {
+      return;
+    }
+
+    const token = localStorage.getItem('staffToken');
+    if (!token) return;
+
+    const socket = io(SOCKET_URL, {
+      transports: ['websocket', 'polling'],
+    });
+
+    const handleConnect = () => {
+      socket.emit('join:waiter', {
+        restaurantId: staff.restaurantId,
+        token,
+      });
+    };
+
+    const handleNewRequest = (request) => {
+      setWaiterRequests((previous) => {
+        const exists = previous.some(
+          (item) => item.id === request.id
+        );
+
+        if (exists) return previous;
+        return [request, ...previous];
+      });
+    };
+
+    const handleRequestStatus = (request) => {
+      if (
+        request.status === 'rejected' ||
+        request.status === 'completed'
+      ) {
+        setWaiterRequests((previous) =>
+          previous.filter(
+            (item) => item.id !== request.id
+          )
+        );
+        return;
+      }
+
+      setWaiterRequests((previous) => {
+        const exists = previous.some(
+          (item) => item.id === request.id
+        );
+
+        if (!exists) return [request, ...previous];
+
+        return previous.map((item) =>
+          item.id === request.id ? request : item
+        );
+      });
+    };
+
+    socket.on('connect', handleConnect);
+    socket.on('waiter:new-request', handleNewRequest);
+    socket.on('waiter:status', handleRequestStatus);
+
+    return () => {
+      socket.off('connect', handleConnect);
+      socket.off('waiter:new-request', handleNewRequest);
+      socket.off('waiter:status', handleRequestStatus);
+      socket.disconnect();
+    };
+  }, [isWaiter, staff?.restaurantId]);
 
   // --------------------------------------------------
   // KITCHEN UI ANIMATIONS
@@ -658,7 +744,7 @@ export default function DashboardPage() {
                   mt-1
                 "
               >
-                Kitchen Display
+                {isWaiter ? 'Waiter Desk' : 'Kitchen Display'}
               </p>
             </div>
 
@@ -708,7 +794,8 @@ export default function DashboardPage() {
 
         <main className="p-6 space-y-6">
 
-          {/* Waiter Requests */}
+          {/* Waiter Requests - Waiter role only */}
+          {isWaiter && (
           <section
             className="
               bg-white
@@ -973,8 +1060,10 @@ export default function DashboardPage() {
               </div>
             )}
           </section>
+          )}
 
-          {/* Kitchen Orders */}
+          {/* Kitchen Orders - Kitchen role only */}
+          {isKitchen && (
           <section>
             <div
               className="
@@ -1037,6 +1126,7 @@ export default function DashboardPage() {
               </div>
             )}
           </section>
+          )}
         </main>
       </div>
     </div>
