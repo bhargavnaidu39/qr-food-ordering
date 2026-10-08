@@ -23,7 +23,7 @@ async function login(req, res) {
     const token = jwt.sign(
       { id: staff.id, restaurantId: staff.restaurant_id, role: staff.role },
       process.env.JWT_SECRET,
-      { expiresIn: '12h' } // shift-length session; staff re-login next shift
+      { expiresIn: '12h' }
     );
 
     res.json({
@@ -88,4 +88,87 @@ async function register(req, res) {
   }
 }
 
-module.exports = { login, register };
+async function setupInitialAdmin(req, res) {
+  const { restaurantName, address, name, email, password, registrationSecret } = req.body;
+
+  if (
+    !process.env.STAFF_REGISTRATION_SECRET ||
+    registrationSecret !== process.env.STAFF_REGISTRATION_SECRET
+  ) {
+    return res.status(403).json({
+      error: 'The registration secret is invalid',
+    });
+  }
+
+  if (!restaurantName || !name || !email || !password) {
+    return res.status(400).json({
+      error: 'Restaurant name, admin name, email and password are required',
+    });
+  }
+
+  if (password.length < 6) {
+    return res.status(400).json({
+      error: 'Password must be at least 6 characters',
+    });
+  }
+
+  const client = await db.getClient();
+
+  try {
+    await client.query('BEGIN');
+
+    const existingStaff = await client.query(
+      'SELECT id FROM staff LIMIT 1'
+    );
+
+    if (existingStaff.rows.length > 0) {
+      await client.query('ROLLBACK');
+      return res.status(409).json({
+        error: 'Initial admin setup is already completed. Please use the Admin Login page.',
+      });
+    }
+
+    const restaurantResult = await client.query(
+      `INSERT INTO restaurants (name, address)
+       VALUES ($1, $2)
+       RETURNING id, name, address`,
+      [restaurantName.trim(), address?.trim() || null]
+    );
+
+    const restaurant = restaurantResult.rows[0];
+    const hash = await bcrypt.hash(password, 10);
+
+    const staffResult = await client.query(
+      `INSERT INTO staff
+        (restaurant_id, name, email, password_hash, role)
+       VALUES ($1, $2, $3, $4, 'admin')
+       RETURNING id, name, email, role, restaurant_id`,
+      [restaurant.id, name.trim(), email.trim().toLowerCase(), hash]
+    );
+
+    await client.query('COMMIT');
+
+    res.status(201).json({
+      message: 'Initial admin account created successfully',
+      restaurant,
+      admin: staffResult.rows[0],
+    });
+  } catch (err) {
+    await client.query('ROLLBACK');
+    console.error('initial admin setup error:', err);
+
+    if (err.code === '23505') {
+      return res.status(409).json({
+        error: 'This email is already registered',
+      });
+    }
+
+    res.status(500).json({
+      error: 'Initial admin setup failed',
+    });
+  } finally {
+    client.release();
+  }
+}
+
+module.exports = { login, register, setupInitialAdmin };
