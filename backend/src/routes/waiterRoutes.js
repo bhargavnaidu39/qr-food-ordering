@@ -23,7 +23,7 @@ router.post(
 router.get(
   '/restaurant/:restaurantId',
   requireAuth,
-  requireRole('admin', 'kitchen', 'waiter'),
+  requireRole('admin', 'waiter'),
   getWaiterRequests
 );
 
@@ -37,7 +37,7 @@ router.get(
 router.patch(
   '/:requestId/status',
   requireAuth,
-  requireRole('admin', 'kitchen', 'waiter'),
+  requireRole('admin', 'waiter'),
   updateWaiterRequestStatus
 );
 
