@@ -179,6 +179,38 @@ async function getWaiterRequests(
   const staffRestaurantId =
     Number(req.staff.restaurantId);
 
+  const currentResult = await db.query(
+    `
+    SELECT status
+    FROM waiter_requests
+    WHERE id = $1
+      AND restaurant_id = $2
+    LIMIT 1
+    `,
+    [requestId, staffRestaurantId]
+  );
+
+  if (currentResult.rows.length === 0) {
+    return res.status(404).json({
+      error: 'Waiter request not found',
+    });
+  }
+
+  const currentStatus = currentResult.rows[0].status;
+
+  const allowedTransitions = {
+    pending: ['accepted', 'rejected'],
+    accepted: ['completed'],
+    rejected: [],
+    completed: [],
+  };
+
+  if (!allowedTransitions[currentStatus]?.includes(status)) {
+    return res.status(409).json({
+      error: `Cannot change waiter request from ${currentStatus} to ${status}`,
+    });
+  }
+
   if (
     !Number.isInteger(
       requestedRestaurantId
