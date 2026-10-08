@@ -37,15 +37,11 @@ async function login(req, res) {
 }
 
 async function register(req, res) {
-  const { restaurantId, name, email, password, role, registrationSecret } = req.body;
+  const { name, email, password, role } = req.body;
+  const restaurantId = Number(req.staff?.restaurantId);
 
-  if (
-    !process.env.STAFF_REGISTRATION_SECRET ||
-    registrationSecret !== process.env.STAFF_REGISTRATION_SECRET
-  ) {
-    return res.status(403).json({
-      error: 'Staff registration is disabled or the registration secret is invalid',
-    });
+  if (!Number.isInteger(restaurantId)) {
+    return res.status(403).json({ error: 'Invalid admin restaurant session' });
   }
 
   const allowedRoles = ['admin', 'kitchen', 'waiter'];
@@ -55,7 +51,7 @@ async function register(req, res) {
     return res.status(400).json({ error: 'Invalid staff role' });
   }
 
-  if (!restaurantId || !name || !email || !password) {
+  if (!name || !email || !password) {
     return res.status(400).json({
       error: 'restaurantId, name, email and password are required',
     });
