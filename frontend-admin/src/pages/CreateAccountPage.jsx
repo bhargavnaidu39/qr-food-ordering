@@ -1,17 +1,14 @@
 import { useState } from 'react';
-import { useAuth } from '../context/AuthContext';
 import { createStaffAccount } from '../api';
 
 export default function CreateAccountPage() {
-  const { staff } = useAuth();
   const [form, setForm] = useState({
     name: '',
     email: '',
     password: '',
-    role: 'admin',
-    registrationSecret: '',
-    restaurantId: staff?.restaurantId || '',
+    role: 'kitchen',
   });
+
   const [message, setMessage] = useState(null);
   const [error, setError] = useState(null);
   const [submitting, setSubmitting] = useState(false);
@@ -25,24 +22,36 @@ export default function CreateAccountPage() {
     setMessage(null);
     setError(null);
 
-    if (!form.restaurantId || !form.name || !form.email || !form.password || !form.registrationSecret) {
+    if (!form.name.trim() || !form.email.trim() || !form.password) {
       setError('Please fill in all required fields.');
       return;
     }
 
     setSubmitting(true);
+
     try {
-      await createStaffAccount(form);
-      setMessage('Account created successfully. The new staff member can now log in.');
-      setForm((current) => ({
-        ...current,
+      await createStaffAccount({
+        name: form.name.trim(),
+        email: form.email.trim(),
+        password: form.password,
+        role: form.role,
+      });
+
+      setMessage(
+        'Account created successfully. The new staff member can now log in.'
+      );
+
+      setForm({
         name: '',
         email: '',
         password: '',
-        registrationSecret: '',
-      }));
+        role: form.role,
+      });
     } catch (err) {
-      setError(err.response?.data?.error || 'Account creation failed.');
+      setError(
+        err.response?.data?.error ||
+          'Account creation failed.'
+      );
     } finally {
       setSubmitting(false);
     }
@@ -51,10 +60,16 @@ export default function CreateAccountPage() {
   return (
     <div className="max-w-3xl mx-auto">
       <div className="mb-6">
-        <p className="text-sm font-semibold text-purple-600">STAFF MANAGEMENT</p>
-        <h1 className="text-3xl font-bold text-gray-900 mt-1">Create Account</h1>
+        <p className="text-sm font-semibold text-purple-600">
+          STAFF MANAGEMENT
+        </p>
+
+        <h1 className="text-3xl font-bold text-gray-900 mt-1">
+          Create Account
+        </h1>
+
         <p className="text-gray-500 mt-2">
-          Create an administrator, kitchen, or waiter account for this restaurant.
+          Create a kitchen, waiter, or administrator account for this restaurant.
         </p>
       </div>
 
@@ -64,83 +79,71 @@ export default function CreateAccountPage() {
       >
         <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
           <label className="block">
-            <span className="text-sm font-medium text-gray-700">Full name</span>
+            <span className="text-sm font-medium text-gray-700">
+              Full name
+            </span>
+
             <input
               value={form.name}
               onChange={(e) => update('name', e.target.value)}
               className="mt-2 w-full rounded-xl border border-gray-200 px-4 py-3 outline-none focus:border-purple-500 focus:ring-4 focus:ring-purple-100"
-              placeholder="Restaurant Admin"
+              placeholder="Kitchen Staff"
               required
             />
           </label>
 
           <label className="block">
-            <span className="text-sm font-medium text-gray-700">Email</span>
+            <span className="text-sm font-medium text-gray-700">
+              Email
+            </span>
+
             <input
               type="email"
               value={form.email}
               onChange={(e) => update('email', e.target.value)}
               className="mt-2 w-full rounded-xl border border-gray-200 px-4 py-3 outline-none focus:border-purple-500 focus:ring-4 focus:ring-purple-100"
-              placeholder="admin@example.com"
+              placeholder="staff@example.com"
               required
             />
           </label>
 
           <label className="block">
-            <span className="text-sm font-medium text-gray-700">Password</span>
+            <span className="text-sm font-medium text-gray-700">
+              Password
+            </span>
+
             <input
               type="password"
               value={form.password}
               onChange={(e) => update('password', e.target.value)}
               className="mt-2 w-full rounded-xl border border-gray-200 px-4 py-3 outline-none focus:border-purple-500 focus:ring-4 focus:ring-purple-100"
-              placeholder="Choose a strong password"
+              placeholder="At least 6 characters"
               minLength={6}
               required
             />
           </label>
 
           <label className="block">
-            <span className="text-sm font-medium text-gray-700">Account role</span>
+            <span className="text-sm font-medium text-gray-700">
+              Account role
+            </span>
+
             <select
               value={form.role}
               onChange={(e) => update('role', e.target.value)}
               className="mt-2 w-full rounded-xl border border-gray-200 px-4 py-3 outline-none focus:border-purple-500 focus:ring-4 focus:ring-purple-100 bg-white"
             >
-              <option value="admin">Admin</option>
               <option value="kitchen">Kitchen</option>
               <option value="waiter">Waiter</option>
+              <option value="admin">Admin</option>
             </select>
           </label>
         </div>
 
-        <label className="block">
-          <span className="text-sm font-medium text-gray-700">Restaurant ID</span>
-          <input
-            value={form.restaurantId}
-            onChange={(e) => update('restaurantId', e.target.value)}
-            className="mt-2 w-full rounded-xl border border-gray-200 px-4 py-3 outline-none focus:border-purple-500 focus:ring-4 focus:ring-purple-100"
-            placeholder="Your restaurant ID"
-            required
-          />
-          <span className="text-xs text-gray-500 mt-1 block">
-            This is pre-filled from the currently logged-in admin account.
-          </span>
-        </label>
-
-        <label className="block">
-          <span className="text-sm font-medium text-gray-700">Staff registration secret</span>
-          <input
-            type="password"
-            value={form.registrationSecret}
-            onChange={(e) => update('registrationSecret', e.target.value)}
-            className="mt-2 w-full rounded-xl border border-gray-200 px-4 py-3 outline-none focus:border-purple-500 focus:ring-4 focus:ring-purple-100"
-            placeholder="Enter the secret configured in Render"
-            required
-          />
-          <span className="text-xs text-gray-500 mt-1 block">
-            This is sent only with the registration request and is never saved in browser storage.
-          </span>
-        </label>
+        <div className="rounded-xl bg-blue-50 border border-blue-100 px-4 py-3 text-sm text-blue-700">
+          The account is automatically linked to the restaurant of the currently
+          logged-in administrator.
+        </div>
 
         {error && (
           <div className="rounded-xl bg-red-50 border border-red-100 text-red-700 px-4 py-3 text-sm">
