@@ -313,7 +313,7 @@ export default function Layout() {
         text-sm
       "
     >
-      S
+      Q
     </div>
   </div>
 
@@ -334,7 +334,7 @@ export default function Layout() {
         animate-pulse
       "
     >
-      S P I C E G A R D E N
+      Q R   F O O D
     </h1>
 
     <p
@@ -347,7 +347,7 @@ export default function Layout() {
         mt-1
       "
     >
-      ✨ Delicious Food ✨
+      Restaurant Operations
     </p>
   </div>
 </div>
