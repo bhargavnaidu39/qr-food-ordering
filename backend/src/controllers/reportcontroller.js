@@ -79,7 +79,7 @@ async function downloadRestaurantReport(req, res) {
             EXTRACT(
               EPOCH FROM (accepted_at - created_at)
             )
-          ),
+          ) FILTER (WHERE accepted_at IS NOT NULL AND status <> 'cancelled'),
           0
         ) AS avg_accept_seconds,
 
@@ -88,7 +88,7 @@ async function downloadRestaurantReport(req, res) {
             EXTRACT(
               EPOCH FROM (ready_at - created_at)
             )
-          ),
+          ) FILTER (WHERE ready_at IS NOT NULL AND status <> 'cancelled'),
           0
         ) AS avg_prep_seconds
 
@@ -263,6 +263,7 @@ async function downloadRestaurantReport(req, res) {
         ON t.id = o.table_id
 
       WHERE o.restaurant_id = $1
+        AND o.status <> 'cancelled'
         AND o.created_at >= NOW() - ($2 || ' days')::interval
 
       GROUP BY
