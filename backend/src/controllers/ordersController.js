@@ -842,6 +842,25 @@ async function updateOrderStatus(
       });
     }
 
+    if (status === 'ready') {
+      const unfinishedItems = await client.query(
+        `
+        SELECT COUNT(*)::int AS count
+        FROM order_items
+        WHERE order_id = $1
+          AND item_status IN ('pending', 'preparing')
+        `,
+        [orderId]
+      );
+
+      if (Number(unfinishedItems.rows[0]?.count || 0) > 0) {
+        await client.query('ROLLBACK');
+        return res.status(409).json({
+          error: 'Mark every dish as ready before marking the order ready.',
+        });
+      }
+    }
+
     let query = `
       UPDATE orders
       SET
@@ -891,6 +910,19 @@ async function updateOrderStatus(
 
     const updatedOrder =
       orderResult.rows[0];
+
+    // Keep dish-level statuses aligned with the overall order.
+    if (status === 'served') {
+      await client.query(
+        `
+        UPDATE order_items
+        SET item_status = 'served'
+        WHERE order_id = $1
+          AND item_status = 'ready'
+        `,
+        [orderId]
+      );
+    }
 
     // -------------------------------------------------------
     // When served, close the table session.
@@ -1063,6 +1095,15 @@ async function updateOrderItemStatus(
       return res.status(409).json({
         error:
           'Cannot update an item from a completed order',
+      });
+    }
+
+    if (
+      itemStatus === 'served' &&
+      existingItem.order_status !== 'ready'
+    ) {
+      return res.status(409).json({
+        error: 'A dish can only be marked served after the overall order is ready.',
       });
     }
 
