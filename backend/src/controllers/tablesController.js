@@ -24,9 +24,40 @@ async function createTable(req, res) {
     });
   }
 
+  const customerUrl = String(
+    process.env.FRONTEND_CUSTOMER_URL || ''
+  ).trim();
+
+  if (!customerUrl) {
+    return res.status(500).json({
+      error: 'FRONTEND_CUSTOMER_URL is not configured',
+    });
+  }
+
+  let parsedCustomerUrl;
+  try {
+    parsedCustomerUrl = new URL(customerUrl);
+  } catch {
+    return res.status(500).json({
+      error: 'FRONTEND_CUSTOMER_URL must be a valid absolute URL',
+    });
+  }
+
+  if (!['http:', 'https:'].includes(parsedCustomerUrl.protocol)) {
+    return res.status(500).json({
+      error: 'FRONTEND_CUSTOMER_URL must use HTTP or HTTPS',
+    });
+  }
+
+  const normalizedCustomerUrl = customerUrl.replace(/\/$/, '');
   const qrToken = uuidv4();
+  const orderingUrl = `${normalizedCustomerUrl}/#/order/${qrToken}`;
 
   try {
+    // Generate the QR before inserting so a QR generation error cannot
+    // leave an unreachable table record in the database.
+    const qrDataUrl = await QRCode.toDataURL(orderingUrl);
+
     const result = await db.query(
       `
       INSERT INTO tables
@@ -37,28 +68,12 @@ async function createTable(req, res) {
       `,
       [
         restaurantId,
-        String(tableNumber).trim(),
+        String(tableNumber).trim().slice(0, 20),
         qrToken,
       ]
     );
 
     const table = result.rows[0];
-
-    const customerUrl =
-      process.env.FRONTEND_CUSTOMER_URL;
-
-    if (!customerUrl) {
-      return res.status(500).json({
-        error:
-          'FRONTEND_CUSTOMER_URL is not configured',
-      });
-    }
-
-    const orderingUrl =
-      `${customerUrl.replace(/\/$/, '')}/#/order/${qrToken}`;
-
-    const qrDataUrl =
-      await QRCode.toDataURL(orderingUrl);
 
     return res.status(201).json({
       ...table,
