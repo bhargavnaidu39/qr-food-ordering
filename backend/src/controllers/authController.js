@@ -175,6 +175,10 @@ async function setupInitialAdmin(req, res) {
     client = await db.getClient();
     await client.query('BEGIN');
 
+    // Serialize initial setup attempts across concurrent requests.
+    // The lock is released automatically when this transaction ends.
+    await client.query('SELECT pg_advisory_xact_lock($1)', [741852963]);
+
     const existingStaff = await client.query(
       'SELECT id FROM staff LIMIT 1'
     );
