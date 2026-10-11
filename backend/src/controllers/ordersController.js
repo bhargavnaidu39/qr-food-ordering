@@ -1241,7 +1241,10 @@ async function getAnalytics(
           COUNT(*) AS total_orders,
 
           COALESCE(
-            SUM(total_amount),
+            SUM(total_amount) FILTER (
+              WHERE payment_status = 'paid'
+                AND status <> 'cancelled'
+            ),
             0
           ) AS total_revenue,
 
@@ -1312,7 +1315,10 @@ async function getAnalytics(
           DATE(created_at) AS day,
           COUNT(*) AS count,
           COALESCE(
-            SUM(total_amount),
+            SUM(total_amount) FILTER (
+              WHERE payment_status = 'paid'
+                AND status <> 'cancelled'
+            ),
             0
           ) AS revenue
         FROM orders
