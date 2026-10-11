@@ -198,6 +198,8 @@ async function handleDownloadReport() {
 
   const totals = data?.totals || {
     total_orders: 0,
+    paid_orders: 0,
+    pending_payments: 0,
     total_revenue: 0,
     avg_accept_seconds: 0,
     avg_prep_seconds: 0,
@@ -307,14 +309,16 @@ async function handleDownloadReport() {
 
       {/* STAT CARDS */}
       {loading ? (
-        <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-6">
+          <LoadingCard />
+          <LoadingCard />
           <LoadingCard />
           <LoadingCard />
           <LoadingCard />
           <LoadingCard />
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-6">
 
           <StatCard
             icon="🛒"
@@ -334,6 +338,26 @@ async function handleDownloadReport() {
             )}
             subtitle="Paid orders only"
             gradient="bg-gradient-to-br from-emerald-500 to-teal-600"
+          />
+
+          <StatCard
+            icon="✅"
+            title="Paid Orders"
+            value={Number(
+              totals.paid_orders || 0
+            ).toLocaleString('en-IN')}
+            subtitle="Successfully collected"
+            gradient="bg-gradient-to-br from-sky-500 to-blue-600"
+          />
+
+          <StatCard
+            icon="🧾"
+            title="Pending Payments"
+            value={Number(
+              totals.pending_payments || 0
+            ).toLocaleString('en-IN')}
+            subtitle="Awaiting payment"
+            gradient="bg-gradient-to-br from-amber-500 to-orange-600"
           />
 
           <StatCard
