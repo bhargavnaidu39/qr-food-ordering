@@ -328,11 +328,11 @@ async function handleDownloadReport() {
 
           <StatCard
             icon="💰"
-            title="Total Revenue"
+            title="Collected Revenue"
             value={formatCurrency(
               totals.total_revenue
             )}
-            subtitle="Sales generated"
+            subtitle="Paid orders only"
             gradient="bg-gradient-to-br from-emerald-500 to-teal-600"
           />
 
@@ -556,11 +556,11 @@ async function handleDownloadReport() {
 
           <div>
             <h2 className="text-lg font-bold text-gray-900">
-              Daily Revenue
+              Daily Collected Revenue
             </h2>
 
             <p className="text-sm text-gray-500">
-              Revenue generated during the selected period
+              Payments received during the selected period
             </p>
           </div>
 
