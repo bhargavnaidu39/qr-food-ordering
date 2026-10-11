@@ -1238,7 +1238,7 @@ async function getAnalytics(
       await db.query(
         `
         SELECT
-          COUNT(*) AS total_orders,
+          COUNT(*) FILTER (WHERE status <> 'cancelled') AS total_orders,
 
           COALESCE(
             SUM(total_amount) FILTER (
@@ -1313,7 +1313,7 @@ async function getAnalytics(
         `
         SELECT
           DATE(created_at) AS day,
-          COUNT(*) AS count,
+          COUNT(*) FILTER (WHERE status <> 'cancelled') AS count,
           COALESCE(
             SUM(total_amount) FILTER (
               WHERE payment_status = 'paid'
