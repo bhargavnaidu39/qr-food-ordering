@@ -24,6 +24,12 @@ async function createTable(req, res) {
     });
   }
 
+  if (String(tableNumber).trim().length > 20) {
+    return res.status(400).json({
+      error: 'Table number must be 20 characters or fewer',
+    });
+  }
+
   const customerUrl = String(
     process.env.FRONTEND_CUSTOMER_URL || ''
   ).trim();
@@ -68,7 +74,7 @@ async function createTable(req, res) {
       `,
       [
         restaurantId,
-        String(tableNumber).trim().slice(0, 20),
+        String(tableNumber).trim(),
         qrToken,
       ]
     );
