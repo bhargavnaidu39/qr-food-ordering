@@ -1258,6 +1258,7 @@ async function getAnalytics(
               )
             ) FILTER (
               WHERE accepted_at IS NOT NULL
+                AND status <> 'cancelled'
             ),
             0
           ) AS avg_accept_seconds,
@@ -1272,6 +1273,7 @@ async function getAnalytics(
               )
             ) FILTER (
               WHERE ready_at IS NOT NULL
+                AND status <> 'cancelled'
             ),
             0
           ) AS avg_prep_seconds
