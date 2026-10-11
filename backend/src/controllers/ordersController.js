@@ -1251,6 +1251,16 @@ async function getAnalytics(
         SELECT
           COUNT(*) FILTER (WHERE status <> 'cancelled') AS total_orders,
 
+          COUNT(*) FILTER (
+            WHERE payment_status = 'paid'
+              AND status <> 'cancelled'
+          ) AS paid_orders,
+
+          COUNT(*) FILTER (
+            WHERE payment_status = 'pending'
+              AND status <> 'cancelled'
+          ) AS pending_payments,
+
           COALESCE(
             SUM(total_amount) FILTER (
               WHERE payment_status = 'paid'
