@@ -912,16 +912,19 @@ async function updateOrderStatus(
       orderResult.rows[0];
 
     // Keep dish-level statuses aligned with the overall order.
+    let servedItems = [];
     if (status === 'served') {
-      await client.query(
+      const servedItemsResult = await client.query(
         `
         UPDATE order_items
         SET item_status = 'served'
         WHERE order_id = $1
-          AND item_status = 'ready'
+          AND item_status NOT IN ('served', 'cancelled')
+        RETURNING *
         `,
         [orderId]
       );
+      servedItems = servedItemsResult.rows;
     }
 
     // -------------------------------------------------------
@@ -955,6 +958,14 @@ async function updateOrderStatus(
       restaurantId,
       updatedOrder
     );
+
+    for (const item of servedItems) {
+      sockets.emitItemStatusChange(restaurantId, {
+        table_id: existingOrder.table_id,
+        order_id: item.order_id,
+        item,
+      });
+    }
 
     return res.json(
       updatedOrder
