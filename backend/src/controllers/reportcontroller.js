@@ -132,7 +132,7 @@ async function downloadRestaurantReport(req, res) {
       `
       SELECT
         DATE(created_at) AS day,
-        COUNT(*) AS count,
+        COUNT(*) FILTER (WHERE status <> 'cancelled') AS count,
 
         COALESCE(
           SUM(total_amount) FILTER (
