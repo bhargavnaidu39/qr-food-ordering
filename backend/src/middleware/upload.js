@@ -7,11 +7,11 @@ const uploadDirectory = path.resolve(__dirname, '../../uploads/menu');
 fs.mkdirSync(uploadDirectory, { recursive: true });
 
 const allowedTypes = new Map([
-  ['.jpg', ['image/jpeg']],
-  ['.jpeg', ['image/jpeg']],
-  ['.png', ['image/png']],
-  ['.webp', ['image/webp']],
-  ['.gif', ['image/gif']],
+  ['.jpg', 'image/jpeg'],
+  ['.jpeg', 'image/jpeg'],
+  ['.png', 'image/png'],
+  ['.webp', 'image/webp'],
+  ['.gif', 'image/gif'],
 ]);
 
 const storage = multer.diskStorage({
@@ -26,8 +26,7 @@ const storage = multer.diskStorage({
 
 const fileFilter = (req, file, cb) => {
   const extension = path.extname(file.originalname || '').toLowerCase();
-  const mimeTypes = allowedTypes.get(extension);
-  if (!mimeTypes || !mimeTypes.includes(file.mimetype)) {
+  if (!allowedTypes.has(extension) || allowedTypes.get(extension) !== file.mimetype) {
     return cb(new Error('Upload a valid JPG, PNG, WEBP, or GIF image.'));
   }
   return cb(null, true);
@@ -36,11 +35,7 @@ const fileFilter = (req, file, cb) => {
 const upload = multer({
   storage,
   fileFilter,
-  limits: {
-    fileSize: 5 * 1024 * 1024,
-    files: 1,
-    fields: 10,
-  },
+  limits: { fileSize: 5 * 1024 * 1024, files: 1, fields: 10 },
 });
 
 async function validateImageContent(req, res, next) {
@@ -58,9 +53,15 @@ async function validateImageContent(req, res, next) {
     const isGif = bytes.length >= 6 && ['GIF87a', 'GIF89a'].includes(bytes.toString('ascii', 0, 6));
     const isWebp = bytes.length >= 12 && bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WEBP';
 
-    if (!isJpeg && !isPng && !isGif && !isWebp) {
+    const matchesDeclaredType =
+      (req.file.mimetype === 'image/jpeg' && isJpeg) ||
+      (req.file.mimetype === 'image/png' && isPng) ||
+      (req.file.mimetype === 'image/gif' && isGif) ||
+      (req.file.mimetype === 'image/webp' && isWebp);
+
+    if (!matchesDeclaredType) {
       await fs.promises.unlink(req.file.path).catch(() => {});
-      return res.status(400).json({ error: 'The uploaded file is not a valid supported image.' });
+      return res.status(400).json({ error: 'The uploaded file content does not match a supported image type.' });
     }
 
     return next();
