@@ -1,6 +1,8 @@
 const express = require('express');
 const router = express.Router();
 
+const { publicReadRateLimit } = require('../middleware/rateLimit');
+
 const tablesController =
   require('../controllers/tablesController');
 
@@ -53,6 +55,7 @@ router.patch(
 
 router.get(
   '/resolve/:token',
+  publicReadRateLimit,
   tablesController.resolveTableByToken
 );
 
