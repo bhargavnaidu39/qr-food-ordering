@@ -1,72 +1,26 @@
 const express = require('express');
 const router = express.Router();
-
 const menuController = require('../controllers/menuController');
 const { requireAuth, requireRole } = require('../middleware/auth');
 const upload = require('../middleware/upload');
+const { publicWriteRateLimit } = require('../middleware/rateLimit');
 
-// Public menu
-router.get(
-  '/restaurant/:restaurantId/public',
-  menuController.getPublicMenu
-);
-
-// Full menu for admin
-router.get(
-  '/restaurant/:restaurantId/full',
-  requireAuth,
-  requireRole('admin'),
-  menuController.getFullMenu
-);
-
-// Create menu item
-router.post(
-  '/',
-  requireAuth,
-  requireRole('admin'),
-  menuController.createMenuItem
-);
-
-// Update menu item
-router.patch(
-  '/:itemId',
-  requireAuth,
-  requireRole('admin'),
-  menuController.updateMenuItem
-);
-
-// Toggle availability
-router.patch(
-  '/:itemId/toggle-availability',
-  requireAuth,
-  requireRole('admin'),
-  menuController.toggleAvailability
-);
-
-// Delete menu item
-router.delete(
-  '/:itemId',
-  requireAuth,
-  requireRole('admin'),
-  menuController.deleteMenuItem
-);
-
-// Upload menu image
+router.get('/restaurant/:restaurantId/public', menuController.getPublicMenu);
+router.get('/restaurant/:restaurantId/full', requireAuth, requireRole('admin'), menuController.getFullMenu);
+router.post('/', requireAuth, requireRole('admin'), menuController.createMenuItem);
+router.patch('/:itemId', requireAuth, requireRole('admin'), menuController.updateMenuItem);
+router.patch('/:itemId/toggle-availability', requireAuth, requireRole('admin'), menuController.toggleAvailability);
+router.delete('/:itemId', requireAuth, requireRole('admin'), menuController.deleteMenuItem);
 router.post(
   '/upload-image',
   requireAuth,
   requireRole('admin'),
+  publicWriteRateLimit,
   upload.single('image'),
+  upload.validateImageContent,
   (req, res) => {
-    if (!req.file) {
-      return res.status(400).json({
-        error: 'No image uploaded',
-      });
-    }
-
-    res.json({
-      imageUrl: `/uploads/menu/${req.file.filename}`,
-    });
+    if (!req.file) return res.status(400).json({ error: 'No image uploaded' });
+    return res.json({ imageUrl: `/uploads/menu/${req.file.filename}` });
   }
 );
 
