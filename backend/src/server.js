@@ -53,6 +53,10 @@ function isAllowedOrigin(origin, callback) {
 app.use(cors({ origin: isAllowedOrigin }));
 app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: false, limit: '1mb' }));
+app.use((req, res, next) => {
+  if (typeof req.body === 'undefined') req.body = {};
+  next();
+});
 app.use('/uploads', express.static(path.join(__dirname, '../uploads'), {
   fallthrough: false,
   maxAge: process.env.NODE_ENV === 'production' ? '1d' : 0,
@@ -93,6 +97,9 @@ app.use((err, req, res, next) => {
   }
   if (err && /valid JPG|PNG|WEBP|GIF/.test(err.message)) {
     return res.status(400).json({ error: err.message });
+  }
+  if (err && Number.isInteger(err.status) && err.status >= 400 && err.status < 500) {
+    return res.status(err.status).json({ error: err.status === 404 ? 'Resource not found.' : 'Invalid request.' });
   }
   console.error('Unhandled error:', err);
   return res.status(500).json({ error: 'Internal server error' });
