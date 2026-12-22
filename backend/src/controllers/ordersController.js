@@ -842,6 +842,25 @@ async function updateOrderStatus(
       });
     }
 
+    if (status === 'ready') {
+      const unfinishedItems = await client.query(
+        `
+        SELECT COUNT(*)::int AS count
+        FROM order_items
+        WHERE order_id = $1
+          AND item_status IN ('pending', 'preparing')
+        `,
+        [orderId]
+      );
+
+      if (Number(unfinishedItems.rows[0]?.count || 0) > 0) {
+        await client.query('ROLLBACK');
+        return res.status(409).json({
+          error: 'Mark every dish as ready before marking the order ready.',
+        });
+      }
+    }
+
     let query = `
       UPDATE orders
       SET
@@ -892,6 +911,22 @@ async function updateOrderStatus(
     const updatedOrder =
       orderResult.rows[0];
 
+    // Keep dish-level statuses aligned with the overall order.
+    let servedItems = [];
+    if (status === 'served') {
+      const servedItemsResult = await client.query(
+        `
+        UPDATE order_items
+        SET item_status = 'served'
+        WHERE order_id = $1
+          AND item_status NOT IN ('served', 'cancelled')
+        RETURNING *
+        `,
+        [orderId]
+      );
+      servedItems = servedItemsResult.rows;
+    }
+
     // -------------------------------------------------------
     // When served, close the table session.
     // -------------------------------------------------------
@@ -923,6 +958,14 @@ async function updateOrderStatus(
       restaurantId,
       updatedOrder
     );
+
+    for (const item of servedItems) {
+      sockets.emitItemStatusChange(restaurantId, {
+        table_id: existingOrder.table_id,
+        order_id: item.order_id,
+        item,
+      });
+    }
 
     return res.json(
       updatedOrder
@@ -1066,6 +1109,15 @@ async function updateOrderItemStatus(
       });
     }
 
+    if (
+      itemStatus === 'served' &&
+      existingItem.order_status !== 'ready'
+    ) {
+      return res.status(409).json({
+        error: 'A dish can only be marked served after the overall order is ready.',
+      });
+    }
+
     const allowedTransitions = {
       pending: [
         'preparing',
@@ -1197,10 +1249,23 @@ async function getAnalytics(
       await db.query(
         `
         SELECT
-          COUNT(*) AS total_orders,
+          COUNT(*) FILTER (WHERE status <> 'cancelled') AS total_orders,
+
+          COUNT(*) FILTER (
+            WHERE payment_status = 'paid'
+              AND status <> 'cancelled'
+          ) AS paid_orders,
+
+          COUNT(*) FILTER (
+            WHERE payment_status = 'pending'
+              AND status <> 'cancelled'
+          ) AS pending_payments,
 
           COALESCE(
-            SUM(total_amount),
+            SUM(total_amount) FILTER (
+              WHERE payment_status = 'paid'
+                AND status <> 'cancelled'
+            ),
             0
           ) AS total_revenue,
 
@@ -1214,6 +1279,7 @@ async function getAnalytics(
               )
             ) FILTER (
               WHERE accepted_at IS NOT NULL
+                AND status <> 'cancelled'
             ),
             0
           ) AS avg_accept_seconds,
@@ -1228,6 +1294,7 @@ async function getAnalytics(
               )
             ) FILTER (
               WHERE ready_at IS NOT NULL
+                AND status <> 'cancelled'
             ),
             0
           ) AS avg_prep_seconds
@@ -1269,9 +1336,12 @@ async function getAnalytics(
         `
         SELECT
           DATE(created_at) AS day,
-          COUNT(*) AS count,
+          COUNT(*) FILTER (WHERE status <> 'cancelled') AS count,
           COALESCE(
-            SUM(total_amount),
+            SUM(total_amount) FILTER (
+              WHERE payment_status = 'paid'
+                AND status <> 'cancelled'
+            ),
             0
           ) AS revenue
         FROM orders

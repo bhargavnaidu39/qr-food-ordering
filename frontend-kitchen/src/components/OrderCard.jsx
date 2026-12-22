@@ -44,7 +44,8 @@ export default function OrderCard({ order }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const elapsed = minutesAgo(order.created_at);
-  const isLate = elapsed >= 15 && order.status !== 'ready';
+  const isLate = elapsed >= 15 && !['ready', 'served', 'cancelled'].includes(order.status);
+  const canCancel = ['placed', 'accepted', 'preparing'].includes(order.status);
 
   async function handleAdvanceOrder() {
     const next = NEXT_STATUS[order.status];
@@ -89,17 +90,19 @@ export default function OrderCard({ order }) {
 
   return (
     <div
-      className={`rounded-xl border-2 p-4 flex flex-col gap-3 bg-white
-        ${isLate ? 'border-red-400' : 'border-gray-200'}`}
+      className={`group flex flex-col gap-4 rounded-2xl border bg-white/95 p-5 shadow-sm transition duration-200 hover:-translate-y-0.5 hover:shadow-xl
+        ${isLate ? 'border-red-300 ring-1 ring-red-100' : 'border-slate-200 hover:border-orange-200'}`}
     >
-      <div className="flex justify-between items-start">
+      <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-3">
         <div>
-          <h3 className="font-semibold">Order #{order.id}</h3>
-          <p className="text-sm text-gray-500">Table {order.table_number || order.table_id}</p>
+          <h3 className="text-base font-extrabold tracking-tight text-slate-900">Order #{order.id}</h3>
+          <p className="mt-1 inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2 py-1 text-xs font-semibold text-slate-600">
+            <span aria-hidden="true">▦</span> Table {order.table_number || order.table_id}
+          </p>
         </div>
         <div className="text-right">
           <span
-            className={`text-xs font-medium px-2 py-1 rounded-full border ${STATUS_COLORS[order.status]}`}
+            className={`inline-flex rounded-full border px-3 py-1 text-xs font-bold capitalize shadow-sm ${STATUS_COLORS[order.status] || 'border-slate-200 bg-slate-100 text-slate-700'}`}
           >
             {order.status}
           </span>
@@ -109,12 +112,13 @@ export default function OrderCard({ order }) {
         </div>
       </div>
 
-      <ul className="space-y-1.5">
+      <ul className="space-y-2">
         {order.items.map((item) => (
-          <li key={item.id} className="flex justify-between items-center text-sm">
-            <span>
-              {item.quantity}× {item.name}
-              {item.notes && <span className="text-gray-400 italic"> — {item.notes}</span>}
+          <li key={item.id} className="flex items-center justify-between gap-3 rounded-xl bg-slate-50 px-3 py-2.5 text-sm">
+            <span className="min-w-0 flex-1 font-medium text-slate-800">
+              <span className="mr-1 inline-flex min-w-7 items-center justify-center rounded-md bg-white px-1.5 py-0.5 text-xs font-extrabold text-orange-700 shadow-sm">{item.quantity}×</span>
+              {item.name}
+              {item.notes && <span className="block pt-1 text-xs italic text-slate-500">{item.notes}</span>}
             </span>
             <button
               onClick={() => handleItemToggle(item)}
@@ -133,28 +137,30 @@ export default function OrderCard({ order }) {
       </ul>
 
       {order.special_notes && (
-        <p className="text-sm bg-yellow-50 border border-yellow-200 rounded p-2">
-          Note: {order.special_notes}
+        <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm text-amber-900">
+          <span className="font-bold">Kitchen note:</span> {order.special_notes}
         </p>
       )}
 
-      <div className="flex gap-2 mt-1">
+      <div className="flex flex-wrap gap-2 border-t border-slate-100 pt-3">
         {NEXT_STATUS[order.status] && (
           <button
             onClick={handleAdvanceOrder}
           disabled={busy}
-            className="flex-1 bg-black text-white rounded-lg py-2 text-sm font-medium"
+            className="kitchen-button flex-1 rounded-xl bg-gradient-to-r from-orange-500 to-rose-500 px-4 py-2.5 text-sm font-bold text-white shadow-md shadow-orange-100 transition hover:from-orange-600 hover:to-rose-600 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {NEXT_LABEL[order.status]}
           </button>
         )}
-        <button
-          onClick={handleCancel}
-          disabled={busy}
-          className="px-3 py-2 text-sm text-red-600 border border-red-200 rounded-lg"
-        >
-          Cancel
-        </button>
+        {canCancel && (
+          <button
+            onClick={handleCancel}
+            disabled={busy}
+            className="rounded-xl border border-rose-200 bg-white px-4 py-2.5 text-sm font-semibold text-rose-600 transition hover:border-rose-300 hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            Cancel order
+          </button>
+        )}
       </div>
     </div>
   );

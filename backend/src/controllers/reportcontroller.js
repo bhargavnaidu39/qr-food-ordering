@@ -57,10 +57,20 @@ async function downloadRestaurantReport(req, res) {
     const summaryResult = await db.query(
       `
       SELECT
-        COUNT(*) AS total_orders,
+        COUNT(*) FILTER (
+          WHERE status <> 'cancelled'
+        ) AS total_orders,
+
+        COUNT(*) FILTER (
+          WHERE payment_status = 'paid'
+            AND status <> 'cancelled'
+        ) AS paid_orders,
 
         COALESCE(
-          SUM(total_amount),
+          SUM(total_amount) FILTER (
+            WHERE payment_status = 'paid'
+              AND status <> 'cancelled'
+          ),
           0
         ) AS total_revenue,
 
@@ -69,7 +79,7 @@ async function downloadRestaurantReport(req, res) {
             EXTRACT(
               EPOCH FROM (accepted_at - created_at)
             )
-          ),
+          ) FILTER (WHERE accepted_at IS NOT NULL AND status <> 'cancelled'),
           0
         ) AS avg_accept_seconds,
 
@@ -78,7 +88,7 @@ async function downloadRestaurantReport(req, res) {
             EXTRACT(
               EPOCH FROM (ready_at - created_at)
             )
-          ),
+          ) FILTER (WHERE ready_at IS NOT NULL AND status <> 'cancelled'),
           0
         ) AS avg_prep_seconds
 
@@ -122,10 +132,13 @@ async function downloadRestaurantReport(req, res) {
       `
       SELECT
         DATE(created_at) AS day,
-        COUNT(*) AS count,
+        COUNT(*) FILTER (WHERE status <> 'cancelled') AS count,
 
         COALESCE(
-          SUM(total_amount),
+          SUM(total_amount) FILTER (
+            WHERE payment_status = 'paid'
+              AND status <> 'cancelled'
+          ),
           0
         ) AS revenue
 
@@ -199,6 +212,8 @@ async function downloadRestaurantReport(req, res) {
         ON mi.id = oi.menu_item_id
 
       WHERE o.restaurant_id = $1
+        AND o.status <> 'cancelled'
+        AND o.payment_status = 'paid'
         AND o.created_at >= NOW() - ($2 || ' days')::interval
 
       GROUP BY
@@ -227,12 +242,18 @@ async function downloadRestaurantReport(req, res) {
         COUNT(*) AS order_count,
 
         COALESCE(
-          SUM(o.total_amount),
+          SUM(o.total_amount) FILTER (
+            WHERE o.payment_status = 'paid'
+              AND o.status <> 'cancelled'
+          ),
           0
         ) AS revenue,
 
         COALESCE(
-          AVG(o.total_amount),
+          AVG(o.total_amount) FILTER (
+            WHERE o.payment_status = 'paid'
+              AND o.status <> 'cancelled'
+          ),
           0
         ) AS avg_order_value
 
@@ -242,6 +263,7 @@ async function downloadRestaurantReport(req, res) {
         ON t.id = o.table_id
 
       WHERE o.restaurant_id = $1
+        AND o.status <> 'cancelled'
         AND o.created_at >= NOW() - ($2 || ' days')::interval
 
       GROUP BY
@@ -347,14 +369,18 @@ async function downloadRestaurantReport(req, res) {
         value: totalOrders,
       },
       {
-        metric: 'Total Revenue',
+        metric: 'Paid Orders',
+        value: Number(summary.paid_orders || 0),
+      },
+      {
+        metric: 'Collected Revenue',
         value: totalRevenue,
       },
       {
-        metric: 'Average Order Value',
+        metric: 'Average Paid Order Value',
         value:
-          totalOrders > 0
-            ? totalRevenue / totalOrders
+          Number(summary.paid_orders || 0) > 0
+            ? totalRevenue / Number(summary.paid_orders)
             : 0,
       },
       {
